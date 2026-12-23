@@ -1,17 +1,7 @@
---[[
-    Narukami RE Auto Farm
-    Version: 2.0 (Real Paths)
-    Based on extracted game tree
-    Compatible with Delta Executor
-    
-    Paths used:
-    - ReplicatedStorage.Events.RemoteFunction (RemoteFunction)
-    - ReplicatedStorage.Events.MouseRequest (RemoteFunction)
-    - Workspace.GameObjects.NPCs.Alive
-    - Workspace.GameObjects.Interactions.DialogueNPCs
-    - Players.<player>.data.questData
-]]
-
+-- ============================================================
+-- Narukami RE Auto Farm - REAL PATHS VERSION
+-- Based on extracted game tree
+-- ============================================================
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -22,43 +12,62 @@ if not player then return end
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ============================================================
--- REAL PATHS
+-- REAL PATHS (from extraction)
 -- ============================================================
 local Events = ReplicatedStorage:WaitForChild("Events", 30)
-local remote = Events and Events:WaitForChild("RemoteFunction", 30)
-local mouseRequest = Events and Events:FindFirstChild("MouseRequest")
+-- The main remote is a RemoteFunction named "RemoteFunction"
+local remote = Events:WaitForChild("RemoteFunction", 30)
+local mouseRequest = Events:FindFirstChild("MouseRequest")
 
+-- NPCs folder: Workspace.GameObjects.NPCs.Alive
 local GameObjects = workspace:WaitForChild("GameObjects", 30)
 local NPCsFolder = GameObjects and GameObjects:WaitForChild("NPCs", 30)
 local aliveFolder = NPCsFolder and NPCsFolder:WaitForChild("Alive", 30)
 
+-- DialogueNPCs folder
 local Interactions = GameObjects and GameObjects:WaitForChild("Interactions", 30)
 local dialoguesFolder = Interactions and Interactions:WaitForChild("DialogueNPCs", 30)
 
+-- QuestBoards
+local Navigation = GameObjects and GameObjects:WaitForChild("Navigation", 30)
+local questBoards = Navigation and Navigation:FindFirstChild("QuestBoards")
+
+-- Player data
 local data = player:WaitForChild("data", 30)
 local questData = data and data:WaitForChild("questData", 30)
 
+-- Determine if remote is RemoteEvent or RemoteFunction
 local remoteIsFunction = remote and remote:IsA("RemoteFunction")
 
 local function fireRemote(action, payload, tag)
     if not remote then return end
     if remoteIsFunction then
+        -- RemoteFunction: use InvokeServer
         pcall(function()
-            if tag then remote:InvokeServer(action, payload, tag)
-            elseif payload then remote:InvokeServer(action, payload)
-            else remote:InvokeServer(action) end
+            if tag then
+                remote:InvokeServer(action, payload, tag)
+            elseif payload then
+                remote:InvokeServer(action, payload)
+            else
+                remote:InvokeServer(action)
+            end
         end)
     else
+        -- RemoteEvent: use FireServer
         pcall(function()
-            if tag then remote:FireServer(action, payload, tag)
-            elseif payload then remote:FireServer(action, payload)
-            else remote:FireServer(action) end
+            if tag then
+                remote:FireServer(action, payload, tag)
+            elseif payload then
+                remote:FireServer(action, payload)
+            else
+                remote:FireServer(action)
+            end
         end)
     end
 end
 
 -- ============================================================
--- SETTINGS
+-- Settings
 -- ============================================================
 local Settings = {
     Running            = false,
@@ -281,7 +290,7 @@ listLayout.Padding = UDim.new(0, 2)
 listLayout.Parent = npcListFrame
 
 -- ============================================================
--- NPC LIST
+-- NPC list (uses real aliveFolder)
 -- ============================================================
 local function refreshNPCList()
     for _, btn in ipairs(npcButtons) do btn:Destroy() end
@@ -329,7 +338,7 @@ npcDropdownBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================
--- SMOOTH TELEPORT
+-- smoothTeleport
 -- ============================================================
 local function smoothTeleport(targetPos, duration)
     if isTeleporting then return false end
@@ -376,7 +385,7 @@ local function smoothTeleport(targetPos, duration)
 end
 
 -- ============================================================
--- HELPERS
+-- Helpers
 -- ============================================================
 local function getCharacter()
     local character = player.Character
@@ -453,7 +462,7 @@ local function fireSkill(skillName, castRay)
 end
 
 -- ============================================================
--- MOUSE REQUEST HOOK
+-- mouseRequest hook
 -- ============================================================
 if mouseRequest and mouseRequest:IsA("RemoteFunction") then
     local mouse = player:GetMouse()
@@ -483,7 +492,7 @@ if mouseRequest and mouseRequest:IsA("RemoteFunction") then
 end
 
 -- ============================================================
--- ATTACK TARGET
+-- attackTarget
 -- ============================================================
 local function attackTarget(targetRoot, character, playerRoot)
     if not targetRoot or not targetRoot.Parent then return end
@@ -526,335 +535,19 @@ local function attackTarget(targetRoot, character, playerRoot)
 end
 
 -- ============================================================
--- FLOATING / RENDER
+-- HitboxDetection handler
 -- ============================================================
-local floatTime = 0
-local driftOffset = Vector3.zero
-local driftTimer = 0
+if remote then
+    local function onRemoteEvent(action, payload)
+        if action ~= "HitboxDetection" or not Settings.Running or not Settings.ForceHitFallback then
+            return
+        end
+        local desc = payload and payload._desc
+        if not (desc and desc.GUID and desc.passed) then return end
 
-RunService.RenderStepped:Connect(function(dt)
-    if isTeleporting then return end
-    if not Settings.Running then return end
-    local _, humanoid, root = getCharacter()
-    if not humanoid or not root then return end
-
-    local targetRoot = Settings.CurrentRoot
-    if not targetRoot or not targetRoot.Parent then return end
-
-    floatTime += dt
-    driftTimer += dt
-    if driftTimer > randomFloat(3, 6) then
-        driftTimer = 0
-        driftOffset = Vector3.new(randomFloat(-0.3, 0.3), 0, randomFloat(-0.3, 0.3))
-    end
-
-    local vertical = Settings.Position == "Above" and Settings.Height or -Settings.Height
-    local bob = math.sin(floatTime * 0.7) * 0.5
-    local desiredPos = targetRoot.Position + Vector3.new(driftOffset.X, vertical + bob, driftOffset.Z)
-
-    root.Anchored = false
-    root.CFrame = CFrame.lookAt(desiredPos, desiredPos + (targetRoot.Position - desiredPos).Unit)
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.AssemblyAngularVelocity = Vector3.zero
-    humanoid.AutoRotate = false
-end)
-
-local function stopFly()
-    Settings.CurrentTarget = nil
-    Settings.CurrentRoot = nil
-    local _, humanoid, root = getCharacter()
-    if humanoid then humanoid.AutoRotate = true end
-    if root then
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-    end
-end
-
-player.CharacterAdded:Connect(function()
-    Settings.CurrentTarget = nil
-    Settings.CurrentRoot = nil
-    if teleportConnection then
-        teleportConnection:Disconnect()
-        teleportConnection = nil
-    end
-    isTeleporting = false
-end)
-
--- ============================================================
--- INTERACT QUEST NPC
--- ============================================================
-local function interactQuestNPC()
-    local quest = getQuest()
-    local npcName = quest and quest.questName
-    local npc = nil
-
-    if npcName and dialoguesFolder then
-        npc = dialoguesFolder:FindFirstChild(npcName)
-    end
-    if not npc and dialoguesFolder then
         local _, _, root = getCharacter()
-        if not root then return false end
-        local bestD = math.huge
-        for _, m in ipairs(dialoguesFolder:GetChildren()) do
-            local p = getModelRoot(m)
-            if p then
-                local d = (p.Position - root.Position).Magnitude
-                if d < bestD then bestD, npc = d, m end
-            end
-        end
-    end
-    if not npc then return false end
+        local target = Settings.CurrentTarget
+        local tr = getModelRoot(target)
+        if not (root and tr) or not isAliveNPC(target) then return end
 
-    local _, _, root = getCharacter()
-    local npcRoot = getModelRoot(npc)
-    if not (root and npcRoot) then return false end
-
-    local targetPos = npcRoot.CFrame * CFrame.new(0, 0, 3)
-    local success = smoothTeleport(targetPos.Position, 2.0)
-    if not success then root.CFrame = targetPos end
-
-    while isTeleporting do task.wait(0.05) end
-
-    local pe = npc:FindFirstChild("ProximityEvent")
-    if not pe then
-        pe = npc:FindFirstChildWhichIsA("ProximityPrompt", true)
-            or npc:FindFirstChildWhichIsA("RemoteEvent", true)
-            or npc:FindFirstChildWhichIsA("RemoteFunction", true)
-    end
-    if not pe then return false end
-
-    for i = 1, Settings.InteractRetries do
-        if not npc.Parent then break end
-        pcall(function()
-            if pe:IsA("ProximityPrompt") then
-                if fireproximityprompt then fireproximityprompt(pe) end
-            elseif pe:IsA("RemoteEvent") then
-                pe:FireServer()
-            elseif pe:IsA("RemoteFunction") then
-                pe:InvokeServer()
-            end
-        end)
-        task.wait(Settings.InteractRetryDelay)
-    end
-    return true
-end
-
-local function tryRepeatQuest()
-    fireRemote("RepeatQuestChoice", "repeat")
-end
-
-task.spawn(function()
-    while gui.Parent do
-        task.wait(0.4)
-        if Settings.Running and Settings.AutoRepeatEnabled then
-            local ok, hud = pcall(function()
-                return playerGui.HUD.RepeatQuest
-            end)
-            if ok and hud and hud.Visible and hud:FindFirstChild("repeat") then
-                tryRepeatQuest()
-                hud.Visible = false
-            end
-        end
-    end
-end)
-
-local function doQuestTurnInCycle()
-    interactQuestNPC()
-    tryRepeatQuest()
-    Settings.QuestBusyUntil = os.clock() + 4
-end
-
--- ============================================================
--- QUEST TRACKING
--- ============================================================
-local lastProgressTick = os.clock()
-local lastProgSeen     = -1
-
-if questData then
-    questData.Changed:Connect(function()
-        local quest = getQuest()
-        if not quest or not quest.questName then return end
-        local prog, maxp = getQuestProgress(quest)
-        if quest.questName ~= Settings.LastQuestName or prog ~= Settings.LastQuestProgress then
-            Settings.LastQuestName = quest.questName
-            Settings.LastQuestProgress = prog
-            lastProgSeen = prog
-            lastProgressTick = os.clock()
-        end
-    end)
-end
-
--- ============================================================
--- NPC HELPERS
--- ============================================================
-local function normalizeName(name)
-    return tostring(name or ""):lower():gsub("[^%w]", "")
-end
-
-local function isAliveNPC(inst)
-    if not inst or not inst:IsA("Model") then return false end
-    local h = inst:FindFirstChildOfClass("Humanoid")
-    if not h or h.Health <= 0 then return false end
-    return getModelRoot(inst) ~= nil
-end
-
-local function getLiveNPCs()
-    local out = {}
-    if aliveFolder then
-        for _, obj in ipairs(aliveFolder:GetChildren()) do
-            if isAliveNPC(obj) and not Players:GetPlayerFromCharacter(obj) then
-                table.insert(out, obj)
-            end
-        end
-    end
-    return out
-end
-
-local function findBestTarget(quest, playerRoot)
-    local npcs = getLiveNPCs()
-    if #npcs == 0 then return nil end
-
-    local wanted = normalizeName(quest.targetNPC or quest.questName or "")
-
-    local named = {}
-    for _, npc in ipairs(npcs) do
-        local base = normalizeName(npc.Name):gsub("%d+$", "")
-        if wanted ~= "" and base == wanted then
-            table.insert(named, npc)
-        end
-    end
-
-    local candidates = (#named > 0) and named or npcs
-    local best, bestDist = nil, math.huge
-    for _, npc in ipairs(candidates) do
-        local root = getModelRoot(npc)
-        if root then
-            local dist = (root.Position - playerRoot.Position).Magnitude
-            if dist < bestDist then
-                bestDist, best = dist, npc
-            end
-        end
-    end
-    return best
-end
-
--- ============================================================
--- FARM STEP
--- ============================================================
-local farmStep = function()
-    if not Settings.Running then return end
-    if os.clock() < Settings.QuestBusyUntil then return end
-
-    local character, humanoid, playerRoot = getCharacter()
-    if not character or not humanoid or not playerRoot then
-        stopFly()
-        return
-    end
-
-    local quest = getQuest()
-    if not quest or not quest.questName then
-        stopFly()
-        return
-    end
-
-    local prog, maxp = getQuestProgress(quest)
-
-    if maxp > 0 and prog < maxp then
-        if prog ~= lastProgSeen then
-            lastProgSeen = prog
-            lastProgressTick = os.clock()
-        elseif os.clock() - lastProgressTick > 12 then
-            stopFly()
-            lastProgressTick = os.clock()
-            task.delay(0.6, function()
-                fireRemote("RequestEquip")
-            end)
-            Settings.QuestBusyUntil = os.clock() + 1.2
-            return
-        end
-    end
-
-    if maxp > 0 and prog >= maxp then
-        if Settings.AutoRepeatEnabled then
-            doQuestTurnInCycle()
-        else
-            stopFly()
-        end
-        return
-    end
-    if maxp <= 0 then
-        stopFly()
-        return
-    end
-
-    local target = Settings.CurrentTarget
-    if target then
-        if not target.Parent or not isAliveNPC(target) then
-            target = nil
-            Settings.CurrentRoot = nil
-        else
-            Settings.CurrentRoot = getModelRoot(target)
-        end
-    end
-    if not target then
-        target = findBestTarget(quest, playerRoot)
-        if not target then
-            stopFly()
-            return
-        end
-        Settings.CurrentTarget = target
-        Settings.CurrentRoot = getModelRoot(target)
-    end
-
-    if not equipWeapon(character) then return end
-
-    local targetRoot = Settings.CurrentRoot
-    if targetRoot and targetRoot.Parent and isAliveNPC(target) then
-        attackTarget(targetRoot, character, playerRoot)
-    else
-        Settings.CurrentTarget = nil
-        Settings.CurrentRoot = nil
-    end
-end
-
--- ============================================================
--- UI UPDATES
--- ============================================================
-local function updatePositionButtons()
-    if Settings.Position == "Above" then
-        aboveButton.BackgroundColor3 = Color3.fromRGB(63, 124, 235)
-        downButton.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
-    else
-        aboveButton.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
-        downButton.BackgroundColor3 = Color3.fromRGB(63, 124, 235)
-    end
-end
-
-local function refreshSkillButtons()
-    local anyOn, allOn = false, true
-    for i, sd in ipairs(Settings.SkillDefs) do
-        skillToggleButtons[i].BackgroundColor3 = sd.enabled
-            and Color3.fromRGB(63, 124, 235) or Color3.fromRGB(36, 36, 44)
-        if sd.enabled then anyOn = true else allOn = false end
-    end
-    skillsButton.Text = "Skills: " .. (allOn and "ALL ON" or (anyOn and "SOME" or "ALL OFF"))
-end
-
--- ============================================================
--- BUTTON EVENTS
--- ============================================================
-toggleButton.Activated:Connect(function()
-    if Settings.Running then
-        Settings.Running = false
-        stopFly()
-        toggleButton.Text = "Farming: OFF"
-        toggleButton.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
-        if runTimerConnection then
-            runTimerConnection:Disconnect()
-            runTimerConnection = nil
-        end
-    else
-        startTime = os.clock()
-        if runTimerConnection then runTimerConnection:Disconnect() end
-        runTimerConnection = RunService.Heartbeat:Connect(function()
-            local elapsed = os.
+        loca
