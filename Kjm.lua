@@ -1,3 +1,6 @@
+-- ============================================================
+-- Simple Quest Farm (Old Style GUI) + New ZAP Attacks
+-- ============================================================
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
@@ -5,11 +8,14 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local SG = game:GetService("StarterGui")
 local TS = game:GetService("TweenService")
+
 local player = Players.LocalPlayer
 if not player then return end
 local pg = player:WaitForChild("PlayerGui")
 
--- 1) Loading
+-- ============================================================
+-- LOADING (اختياري سريع)
+-- ============================================================
 local function createLoading()
     local old = pg:FindFirstChild("AimobLoading")
     if old then old:Destroy() end
@@ -18,43 +24,39 @@ local function createLoading()
     gui.ResetOnSpawn = false
     gui.IgnoreGuiInset = true
     gui.DisplayOrder = 1000
+
     local bg = Instance.new("Frame", gui)
     bg.Size = UDim2.new(1,0,1,0)
     bg.BackgroundColor3 = Color3.fromRGB(12,12,16)
     bg.BorderSizePixel = 0
+
     local c = Instance.new("Frame", bg)
     c.Size = UDim2.new(0,280,0,100)
     c.Position = UDim2.new(0.5,-140,0.5,-50)
     c.BackgroundColor3 = Color3.fromRGB(22,22,30)
     c.BorderSizePixel = 0
     Instance.new("UICorner", c).CornerRadius = UDim.new(0,10)
+
     local t = Instance.new("TextLabel", c)
-    t.Size = UDim2.new(1,0,0,30)
-    t.Position = UDim2.new(0,0,0,12)
-    t.BackgroundTransparency = 1
-    t.Font = Enum.Font.GothamBold
-    t.Text = "Aimob"
-    t.TextColor3 = Color3.fromRGB(245,245,250)
-    t.TextSize = 20
+    t.Size = UDim2.new(1,0,0,30); t.Position = UDim2.new(0,0,0,12)
+    t.BackgroundTransparency = 1; t.Font = Enum.Font.GothamBold
+    t.Text = "Aimob"; t.TextColor3 = Color3.fromRGB(245,245,250); t.TextSize = 20
+
     local st = Instance.new("TextLabel", c)
-    st.Size = UDim2.new(1,0,0,20)
-    st.Position = UDim2.new(0,0,0,42)
-    st.BackgroundTransparency = 1
-    st.Font = Enum.Font.Gotham
-    st.Text = "Loading..."
-    st.TextColor3 = Color3.fromRGB(180,180,195)
-    st.TextSize = 12
+    st.Size = UDim2.new(1,0,0,20); st.Position = UDim2.new(0,0,0,42)
+    st.BackgroundTransparency = 1; st.Font = Enum.Font.Gotham
+    st.Text = "Loading..."; st.TextColor3 = Color3.fromRGB(180,180,195); st.TextSize = 12
+
     local bb = Instance.new("Frame", c)
-    bb.Size = UDim2.new(1,-40,0,8)
-    bb.Position = UDim2.new(0,20,0,74)
-    bb.BackgroundColor3 = Color3.fromRGB(40,40,50)
-    bb.BorderSizePixel = 0
+    bb.Size = UDim2.new(1,-40,0,8); bb.Position = UDim2.new(0,20,0,74)
+    bb.BackgroundColor3 = Color3.fromRGB(40,40,50); bb.BorderSizePixel = 0
     Instance.new("UICorner", bb).CornerRadius = UDim.new(0,4)
+
     local b = Instance.new("Frame", bb)
-    b.Size = UDim2.new(0,0,1,0)
-    b.BackgroundColor3 = Color3.fromRGB(63,124,235)
+    b.Size = UDim2.new(0,0,1,0); b.BackgroundColor3 = Color3.fromRGB(63,124,235)
     b.BorderSizePixel = 0
     Instance.new("UICorner", b).CornerRadius = UDim.new(0,4)
+
     TS:Create(b, TweenInfo.new(2.2), {Size = UDim2.new(1,0,1,0)}):Play()
     task.delay(2.4, function()
         TS:Create(bg, TweenInfo.new(0.4), {BackgroundTransparency = 1}):Play()
@@ -64,7 +66,9 @@ local function createLoading()
 end
 createLoading()
 
--- 2) Paths
+-- ============================================================
+-- PATHS
+-- ============================================================
 local zap = RS:WaitForChild("ProjectGhoulNetwork"):WaitForChild("ZAP_RELIABLE")
 local GO = workspace:FindFirstChild("GameObjects")
 local alive = GO and GO:FindFirstChild("NPCs") and GO.NPCs:FindFirstChild("Alive")
@@ -75,10 +79,24 @@ local qd = data and data:FindFirstChild("questData")
 local ABUF = buffer.fromstring("\000\006\000Attack\002\002\001\001")
 local ATAG = "Att\208\176ck"
 
+-- ============================================================
+-- SETTINGS (نفس القديم + سرعة الهجوم والحركة)
+-- ============================================================
 local S = {
-    Run = true, Pos = "Above", H = 6, Spd = 60, Int = 0.35,
-    MaxD = 30, Cur = nil, CurR = nil, Last = 0,
-    Drift = Vector3.zero, DT = 0, FT = 0
+    Run = true,
+    Pos = "Above",
+    H = 6,
+    Spd = 60,
+    Int = 0.35,
+    MaxD = 30,
+    Cur = nil,
+    CurR = nil,
+    Last = 0,
+    Drift = Vector3.zero,
+    DT = 0,
+    FT = 0,
+    AutoRepeat = false,
+    SkillOn = {Z=true, X=true, C=true, V=false},
 }
 
 local function notify(t, txt)
@@ -163,6 +181,9 @@ local function attack(tr, pr)
     pcall(function() zap:FireServer(unpack(args)) end)
 end
 
+-- ============================================================
+-- FLOAT + MOVE
+-- ============================================================
 RunService.RenderStepped:Connect(function(dt)
     if not S.Run then return end
     local _, hum, root = getChar()
@@ -200,6 +221,9 @@ local function stopFly()
     end
 end
 
+-- ============================================================
+-- FARM LOOP
+-- ============================================================
 task.spawn(function()
     while true do
         if S.Run then
@@ -230,323 +254,279 @@ task.spawn(function()
     end
 end)
 
--- 3) Wide GUI
-task.delay(2.5, function()
-    local old = pg:FindFirstChild("Aimob")
+-- ============================================================
+-- GUI (Old Style)
+-- ============================================================
+local function buildGUI()
+    local old = pg:FindFirstChild("FarmingMenu")
     if old then old:Destroy() end
 
     local gui = Instance.new("ScreenGui", pg)
-    gui.Name = "Aimob"
+    gui.Name = "FarmingMenu"
     gui.ResetOnSpawn = false
     gui.IgnoreGuiInset = true
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.DisplayOrder = 999
 
     local main = Instance.new("Frame", gui)
-    main.Size = UDim2.new(0, 520, 0, 320)
-    main.Position = UDim2.new(0.5, -260, 0.5, -160)
+    main.Size = UDim2.new(0, 350, 0, 490)
+    main.Position = UDim2.new(0, 25, 0.5, -200)
     main.BackgroundColor3 = Color3.fromRGB(18, 18, 23)
     main.BorderSizePixel = 0
     Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
-    local st = Instance.new("UIStroke", main)
-    st.Color = Color3.fromRGB(80, 80, 95)
+    local stroke = Instance.new("UIStroke", main)
+    stroke.Color = Color3.fromRGB(70, 70, 82); stroke.Thickness = 1
 
-    local tb = Instance.new("Frame", main)
-    tb.Size = UDim2.new(1, 0, 0, 32)
-    tb.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
-    tb.BorderSizePixel = 0
-    Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 10)
+    local titleBar = Instance.new("Frame", main)
+    titleBar.Size = UDim2.new(1, 0, 0, 44)
+    titleBar.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
+    titleBar.BorderSizePixel = 0
+    Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 10)
 
-    local title = Instance.new("TextLabel", tb)
+    local title = Instance.new("TextLabel", titleBar)
     title.BackgroundTransparency = 1
-    title.Position = UDim2.new(0, 12, 0, 0)
-    title.Size = UDim2.new(1, -50, 1, 0)
+    title.Position = UDim2.new(0, 14, 0, 0)
+    title.Size = UDim2.new(1, -55, 1, 0)
     title.Font = Enum.Font.GothamBold
-    title.Text = "Aimob"
+    title.Text = "Simple Quest Farm"
     title.TextColor3 = Color3.fromRGB(245, 245, 250)
-    title.TextSize = 15
+    title.TextSize = 17
     title.TextXAlignment = Enum.TextXAlignment.Left
 
-    local min = Instance.new("TextButton", tb)
-    min.Size = UDim2.new(0, 28, 0, 24)
-    min.Position = UDim2.new(1, -32, 0, 4)
-    min.BackgroundTransparency = 1
-    min.Font = Enum.Font.GothamBold
-    min.Text = "—"
-    min.TextColor3 = Color3.fromRGB(230, 230, 235)
-    min.TextSize = 18
+    local minimize = Instance.new("TextButton", titleBar)
+    minimize.Size = UDim2.new(0, 34, 0, 30)
+    minimize.Position = UDim2.new(1, -40, 0, 7)
+    minimize.BackgroundTransparency = 1
+    minimize.Font = Enum.Font.GothamBold
+    minimize.Text = "—"
+    minimize.TextColor3 = Color3.fromRGB(230, 230, 235)
+    minimize.TextSize = 20
 
-    local tabsBar = Instance.new("Frame", main)
-    tabsBar.Size = UDim2.new(1, 0, 0, 28)
-    tabsBar.Position = UDim2.new(0, 0, 0, 32)
-    tabsBar.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-    tabsBar.BorderSizePixel = 0
+    local content = Instance.new("Frame", main)
+    content.BackgroundTransparency = 1
+    content.Position = UDim2.new(0, 12, 0, 52)
+    content.Size = UDim2.new(1, -24, 1, -60)
 
-    local tabs = {"Farming", "Bosses", "Player", "Map", "Quest"}
-    local tabBtns, pages = {}, {}
-
-    local pf = Instance.new("Frame", main)
-    pf.Size = UDim2.new(1, -16, 1, -96)
-    pf.Position = UDim2.new(0, 8, 0, 68)
-    pf.BackgroundTransparency = 1
-
-    for i, name in ipairs(tabs) do
-        local b = Instance.new("TextButton", tabsBar)
-        b.Size = UDim2.new(0.2, 0, 1, 0)
-        b.Position = UDim2.new(0.2*(i-1), 0, 0, 0)
-        b.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
-        b.BorderSizePixel = 0
-        b.Font = Enum.Font.GothamSemibold
-        b.Text = name
-        b.TextColor3 = Color3.fromRGB(200, 200, 210)
-        b.TextSize = 11
-        tabBtns[i] = b
-    end
-
-    local function mkPage(i)
-        local p = Instance.new("Frame", pf)
-        p.Size = UDim2.new(1, 0, 1, 0)
-        p.BackgroundTransparency = 1
-        p.Visible = (i == 1)
-        pages[i] = p
-        return p
-    end
-
-    local function mkBtn(par, txt, x, y, w, h)
-        local b = Instance.new("TextButton", par)
-        b.Size = UDim2.new(w or 0.48, 0, 0, h or 28)
-        b.Position = UDim2.new(x or 0, 0, y or 0, 0)
+    local function makeButton(name, text, y, w)
+        local b = Instance.new("TextButton", content)
+        b.Name = name
+        b.Size = UDim2.new(w or 1, 0, 0, 36)
+        b.Position = UDim2.new(0, 0, 0, y)
         b.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
         b.BorderSizePixel = 0
+        b.AutoButtonColor = true
         b.Font = Enum.Font.GothamSemibold
-        b.Text = txt
+        b.Text = text
         b.TextColor3 = Color3.fromRGB(235, 235, 240)
-        b.TextSize = 12
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        b.TextSize = 13
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
         return b
     end
 
-    local function mkBox(par, txt, x, y, w)
-        local b = Instance.new("TextBox", par)
-        b.Size = UDim2.new(w or 0.3, 0, 0, 26)
-        b.Position = UDim2.new(x or 0, 0, y or 0, 0)
-        b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-        b.BorderSizePixel = 0
-        b.Font = Enum.Font.Gotham
-        b.Text = tostring(txt)
-        b.TextColor3 = Color3.fromRGB(240, 240, 245)
-        b.TextSize = 12
-        b.ClearTextOnFocus = false
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-        return b
-    end
-
-    -- Farming
-    local p1 = mkPage(1)
-    local tBtn = mkBtn(p1, "Auto Attack: ON", 0, 0, 0.48, 30)
-    tBtn.BackgroundColor3 = Color3.fromRGB(35, 100, 62)
-    tBtn.Activated:Connect(function()
+    local toggleBtn = makeButton("Toggle", "Farming: ON", 0)
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(35, 100, 62)
+    toggleBtn.Activated:Connect(function()
         S.Run = not S.Run
-        tBtn.Text = "Auto Attack: " .. (S.Run and "ON" or "OFF")
-        tBtn.BackgroundColor3 = S.Run and Color3.fromRGB(35, 100, 62) or Color3.fromRGB(36, 36, 44)
+        toggleBtn.Text = "Farming: " .. (S.Run and "ON" or "OFF")
+        toggleBtn.BackgroundColor3 = S.Run and Color3.fromRGB(35,100,62) or Color3.fromRGB(36,36,44)
         if not S.Run then stopFly() end
     end)
-    local pBtn = mkBtn(p1, "Pos: Above", 0.52, 0, 0.48, 30)
-    pBtn.Activated:Connect(function()
-        S.Pos = (S.Pos == "Above") and "Down" or "Above"
-        pBtn.Text = "Pos: " .. S.Pos
+
+    local autoBtn = makeButton("AutoRepeat", "Auto Repeat: OFF", 42)
+    autoBtn.Activated:Connect(function()
+        S.AutoRepeat = not S.AutoRepeat
+        autoBtn.Text = "Auto Repeat: " .. (S.AutoRepeat and "ON" or "OFF")
+        autoBtn.BackgroundColor3 = S.AutoRepeat and Color3.fromRGB(63,124,235) or Color3.fromRGB(36,36,44)
     end)
 
-    local hl = Instance.new("TextLabel", p1)
-    hl.Size = UDim2.new(0.3, 0, 0, 26); hl.Position = UDim2.new(0, 0, 0, 40)
-    hl.BackgroundTransparency = 1; hl.Font = Enum.Font.Gotham
-    hl.Text = "Height: " .. S.H; hl.TextColor3 = Color3.fromRGB(220, 220, 230)
-    hl.TextSize = 12; hl.TextXAlignment = Enum.TextXAlignment.Left
-    local hb = mkBox(p1, S.H, 0.35, 40, 0.2)
-    hb.FocusLost:Connect(function()
-        local n = tonumber(hb.Text); if n then S.H = math.clamp(n, 3, 50) end
-        hb.Text = tostring(S.H); hl.Text = "Height: " .. S.H
-    end)
-
-    local sl = Instance.new("TextLabel", p1)
-    sl.Size = UDim2.new(0.3, 0, 0, 26); sl.Position = UDim2.new(0.55, 0, 0, 40)
-    sl.BackgroundTransparency = 1; sl.Font = Enum.Font.Gotham
-    sl.Text = "MoveSpeed: " .. S.Spd; sl.TextColor3 = Color3.fromRGB(220, 220, 230)
-    sl.TextSize = 12; sl.TextXAlignment = Enum.TextXAlignment.Left
-    local sb = mkBox(p1, S.Spd, 0.85, 40, 0.15)
-    sb.FocusLost:Connect(function()
-        local n = tonumber(sb.Text); if n then S.Spd = math.clamp(n, 10, 300) end
-        sb.Text = tostring(S.Spd); sl.Text = "MoveSpeed: " .. S.Spd
-    end)
-
-    local rl = Instance.new("TextLabel", p1)
-    rl.Size = UDim2.new(0.3, 0, 0, 26); rl.Position = UDim2.new(0, 0, 0, 78)
-    rl.BackgroundTransparency = 1; rl.Font = Enum.Font.Gotham
-    rl.Text = "AttackInterval: " .. S.Int; rl.TextColor3 = Color3.fromRGB(220, 220, 230)
-    rl.TextSize = 12; rl.TextXAlignment = Enum.TextXAlignment.Left
-    local rb = mkBox(p1, S.Int, 0.35, 78, 0.2)
-    rb.FocusLost:Connect(function()
-        local n = tonumber(rb.Text); if n then S.Int = math.clamp(n, 0.1, 2) end
-        rb.Text = tostring(S.Int); rl.Text = "AttackInterval: " .. S.Int
-    end)
-
-    -- Bosses
-    local p2 = mkPage(2)
-    local bl = Instance.new("ScrollingFrame", p2)
-    bl.Size = UDim2.new(1, 0, 1, 0)
-    bl.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
-    bl.BorderSizePixel = 0; bl.ScrollBarThickness = 4
-    bl.CanvasSize = UDim2.new(0, 0, 0, 0)
-    Instance.new("UICorner", bl).CornerRadius = UDim.new(0, 6)
-    local ll = Instance.new("UIListLayout", bl)
-    ll.SortOrder = Enum.SortOrder.LayoutOrder; ll.Padding = UDim.new(0, 2)
-
-    local bBtns = {}
-    local function refreshB()
-        for _, b in ipairs(bBtns) do b:Destroy() end
-        bBtns = {}
-        local src = {}
-        if dial then
-            for _, n in ipairs(dial:GetChildren()) do
-                if n:IsA("Model") then table.insert(src, n) end
-            end
-        end
-        for _, n in ipairs(getNPCs()) do
-            local h = n:FindFirstChildOfClass("Humanoid")
-            if h and h.Health > 0 then table.insert(src, n) end
-        end
-        local seen, count = {}, 0
-        for _, n in ipairs(src) do
-            if not seen[n.Name] then
-                seen[n.Name] = true; count = count + 1
-                local b = Instance.new("TextButton", bl)
-                b.Size = UDim2.new(1, -8, 0, 26)
-                b.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-                b.BorderSizePixel = 0; b.Font = Enum.Font.Gotham
-                b.Text = n.Name; b.TextColor3 = Color3.fromRGB(235, 235, 240)
-                b.TextSize = 11
-                Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-                b.Activated:Connect(function()
-                    S.Cur = n; S.CurR = getRoot(n)
-                    notify("Aimob", "Target: " .. n.Name)
-                end)
-                table.insert(bBtns, b)
-            end
-        end
-        bl.CanvasSize = UDim2.new(0, 0, 0, count * 28)
+    local aboveBtn = makeButton("Above", "Position: ABOVE", 84)
+    local downBtn = makeButton("Down", "Position: DOWN", 126)
+    local function updPos()
+        aboveBtn.BackgroundColor3 = S.Pos == "Above" and Color3.fromRGB(63,124,235) or Color3.fromRGB(36,36,44)
+        downBtn.BackgroundColor3 = S.Pos == "Down" and Color3.fromRGB(63,124,235) or Color3.fromRGB(36,36,44)
     end
-    refreshB()
-    task.spawn(function()
-        while gui.Parent do task.wait(2); pcall(refreshB) end
-    end)
+    aboveBtn.Activated:Connect(function() S.Pos = "Above"; updPos() end)
+    downBtn.Activated:Connect(function() S.Pos = "Down"; updPos() end)
+    updPos()
 
-    -- Player
-    local p3 = mkPage(3)
-    local wsB = mkBtn(p3, "Set WalkSpeed", 0, 0, 0.48, 28)
-    local wsX = mkBox(p3, 16, 0.52, 0, 0.2)
-    wsB.Activated:Connect(function()
-        local n = tonumber(wsX.Text)
-        local c = player.Character; local h = c and c:FindFirstChildOfClass("Humanoid")
-        if h and n then h.WalkSpeed = math.clamp(n, 1, 500) end
-    end)
-    local jpB = mkBtn(p3, "Set JumpPower", 0, 40, 0.48, 28)
-    local jpX = mkBox(p3, 50, 0.52, 40, 0.2)
-    jpB.Activated:Connect(function()
-        local n = tonumber(jpX.Text)
-        local c = player.Character; local h = c and c:FindFirstChildOfClass("Humanoid")
-        if h and n then h.JumpPower = math.clamp(n, 1, 500) end
-    end)
-    local heB = mkBtn(p3, "Refill HP", 0, 80, 0.48, 28)
-    heB.Activated:Connect(function()
-        local c = player.Character; local h = c and c:FindFirstChildOfClass("Humanoid")
-        if h then h.Health = h.MaxHealth end
-    end)
-    local ncB = mkBtn(p3, "Noclip: OFF", 0.52, 80, 0.48, 28)
-    local nc = false
-    ncB.Activated:Connect(function()
-        nc = not nc; ncB.Text = "Noclip: " .. (nc and "ON" or "OFF")
-        ncB.BackgroundColor3 = nc and Color3.fromRGB(63,124,235) or Color3.fromRGB(36,36,44)
-    end)
-    RunService.Stepped:Connect(function()
-        if not nc then return end
-        local c = player.Character; if not c then return end
-        for _, p in ipairs(c:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = false end
-        end
-    end)
-
-    -- Map
-    local p4 = mkPage(4)
-    local mi = Instance.new("TextLabel", p4)
-    mi.Size = UDim2.new(1,0,0,36); mi.Position = UDim2.new(0,0,0,0)
-    mi.BackgroundColor3 = Color3.fromRGB(28,28,35); mi.BorderSizePixel = 0
-    mi.Font = Enum.Font.Gotham; mi.Text = "Map: Workspace.Map"
-    mi.TextColor3 = Color3.fromRGB(220,220,230); mi.TextSize = 12
-    Instance.new("UICorner", mi).CornerRadius = UDim.new(0,6)
-    local cities = {"Anteiku","CCG","BloodArena","Sewer","Park"}
-    for i, name in ipairs(cities) do
-        local b = mkBtn(p4, "TP: "..name, (i-1)%2==0 and 0 or 0.52, 46 + math.floor((i-1)/2)*34, 0.48, 28)
+    local skillsBtn = makeButton("Skills", "Skills: ALL ON", 168)
+    local skillToggles = Instance.new("Frame", content)
+    skillToggles.BackgroundTransparency = 1
+    skillToggles.Position = UDim2.new(0, 0, 0, 210)
+    skillToggles.Size = UDim2.new(1, 0, 0, 32)
+    local sKeys = {"Z","X","C","V"}
+    local skillBtns = {}
+    for i, k in ipairs(sKeys) do
+        local b = Instance.new("TextButton", skillToggles)
+        b.Size = UDim2.new(0.25, -4, 1, 0)
+        b.Position = UDim2.new(0.25*(i-1), 4*(i-1), 0, 0)
+        b.BackgroundColor3 = S.SkillOn[k] and Color3.fromRGB(63,124,235) or Color3.fromRGB(36,36,44)
+        b.BorderSizePixel = 0
+        b.Font = Enum.Font.GothamSemibold
+        b.Text = k
+        b.TextColor3 = Color3.fromRGB(235,235,240)
+        b.TextSize = 14
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0,7)
         b.Activated:Connect(function()
-            local m = workspace:FindFirstChild("Map")
-            local t = m and m:FindFirstChild(name)
-            if t then
-                local r = t:FindFirstChild("HumanoidRootPart", true) or t:FindFirstChildWhichIsA("BasePart", true)
-                local c = player.Character; local h = c and c:FindFirstChild("HumanoidRootPart")
-                if h and r then h.CFrame = CFrame.new(r.Position + Vector3.new(0,3,0)) end
-            end
+            S.SkillOn[k] = not S.SkillOn[k]
+            b.BackgroundColor3 = S.SkillOn[k] and Color3.fromRGB(63,124,235) or Color3.fromRGB(36,36,44)
         end)
+        skillBtns[i] = b
     end
 
-    -- Quest
-    local p5 = mkPage(5)
-    local ql = Instance.new("TextLabel", p5)
-    ql.Size = UDim2.new(1,0,0,60); ql.BackgroundColor3 = Color3.fromRGB(28,28,35)
-    ql.BorderSizePixel = 0; ql.Font = Enum.Font.Gotham
-    ql.TextSize = 11; ql.TextColor3 = Color3.fromRGB(200,200,210)
-    ql.Text = "Quest: loading..."; ql.TextWrapped = true
-    Instance.new("UICorner", ql).CornerRadius = UDim.new(0,6)
-    local evB = mkBtn(p5, "Event Quests", 0, 70, 0.48, 28)
-    evB.Activated:Connect(function() notify("Aimob", "Event quests: DialogueNPCs") end)
-    local lvB = mkBtn(p5, "Level Quests", 0.52, 70, 0.48, 28)
-    lvB.Activated:Connect(function() notify("Aimob", "LowQuest / MediumQuest / StrongQuest") end)
-    task.spawn(function()
-        while gui.Parent do
-            task.wait(1)
-            pcall(function()
-                local q = getQuest()
-                if q and q.questName then
-                    ql.Text = "Quest: "..tostring(q.questName).."\nProgress: "..(tonumber(q.progress) or 0).."/"..(tonumber(q.maxProgress) or 0).." | Target: "..tostring(q.targetNPC or "?")
-                else
-                    ql.Text = "Quest: none (accept a quest)"
-                end
+    local heightBox = Instance.new("TextBox", content)
+    heightBox.Size = UDim2.new(1, 0, 0, 32)
+    heightBox.Position = UDim2.new(0, 0, 0, 252)
+    heightBox.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+    heightBox.BorderSizePixel = 0
+    heightBox.ClearTextOnFocus = false
+    heightBox.Font = Enum.Font.Gotham
+    heightBox.TextSize = 13
+    heightBox.TextColor3 = Color3.fromRGB(240, 240, 245)
+    heightBox.Text = "Height: " .. S.H
+    Instance.new("UICorner", heightBox).CornerRadius = UDim.new(0, 7)
+    heightBox.FocusLost:Connect(function()
+        local n = tonumber(tostring(heightBox.Text):match("[-%d%.]+"))
+        if n then S.H = math.clamp(n, 3, 80) end
+        heightBox.Text = "Height: " .. S.H
+    end)
+
+    local timerLabel = Instance.new("TextLabel", content)
+    timerLabel.Size = UDim2.new(1, 0, 0, 24)
+    timerLabel.Position = UDim2.new(0, 0, 0, 294)
+    timerLabel.BackgroundTransparency = 1
+    timerLabel.Font = Enum.Font.Gotham
+    timerLabel.TextSize = 14
+    timerLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+    timerLabel.TextXAlignment = Enum.TextXAlignment.Center
+    timerLabel.Text = "Time: 00:00:00"
+
+    local startT = os.clock()
+    RunService.Heartbeat:Connect(function()
+        local el = os.clock() - startT
+        local h = math.floor(el/3600)
+        local m = math.floor((el%3600)/60)
+        local s2 = math.floor(el%60)
+        timerLabel.Text = string.format("Time: %02d:%02d:%02d", h, m, s2)
+    end)
+
+    local npcDropdown = Instance.new("TextButton", content)
+    npcDropdown.Size = UDim2.new(0.7, 0, 0, 32)
+    npcDropdown.Position = UDim2.new(0, 0, 0, 328)
+    npcDropdown.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+    npcDropdown.BorderSizePixel = 0
+    npcDropdown.Font = Enum.Font.GothamSemibold
+    npcDropdown.Text = "Select NPC"
+    npcDropdown.TextColor3 = Color3.fromRGB(235, 235, 240)
+    npcDropdown.TextSize = 13
+    Instance.new("UICorner", npcDropdown).CornerRadius = UDim.new(0, 7)
+
+    local npcTP = Instance.new("TextButton", content)
+    npcTP.Size = UDim2.new(0.28, 0, 0, 32)
+    npcTP.Position = UDim2.new(0.72, 0, 0, 328)
+    npcTP.BackgroundColor3 = Color3.fromRGB(0, 160, 80)
+    npcTP.BorderSizePixel = 0
+    npcTP.Font = Enum.Font.GothamSemibold
+    npcTP.Text = "TP to NPC"
+    npcTP.TextColor3 = Color3.fromRGB(235, 235, 240)
+    npcTP.TextSize = 13
+    Instance.new("UICorner", npcTP).CornerRadius = UDim.new(0, 7)
+
+    local npcList = Instance.new("ScrollingFrame", content)
+    npcList.Size = UDim2.new(1, 0, 0, 100)
+    npcList.Position = UDim2.new(0, 0, 0, 366)
+    npcList.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    npcList.BorderSizePixel = 0
+    npcList.ScrollBarThickness = 4
+    npcList.CanvasSize = UDim2.new(0, 0, 0, 0)
+    npcList.Visible = false
+    Instance.new("UICorner", npcList).CornerRadius = UDim.new(0, 7)
+    local ll = Instance.new("UIListLayout", npcList)
+    ll.SortOrder = Enum.SortOrder.LayoutOrder
+    ll.Padding = UDim.new(0, 2)
+
+    local selected = nil
+    local buttons = {}
+    local function refreshNPCList()
+        for _, b in ipairs(buttons) do b:Destroy() end
+        buttons = {}
+        local list = getNPCs()
+        npcList.CanvasSize = UDim2.new(0, 0, 0, #list * 34)
+        for i, n in ipairs(list) do
+            local b = Instance.new("TextButton", npcList)
+            b.Size = UDim2.new(1, -10, 0, 30)
+            b.Position = UDim2.new(0, 5, 0, 0)
+            b.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+            b.BorderSizePixel = 0
+            b.Font = Enum.Font.Gotham
+            b.Text = n.Name
+            b.TextColor3 = Color3.fromRGB(240, 240, 245)
+            b.TextSize = 13
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+            b.Activated:Connect(function()
+                selected = n
+                npcDropdown.Text = n.Name
+                npcList.Visible = false
             end)
+            table.insert(buttons, b)
+        end
+    end
+
+    npcDropdown.Activated:Connect(function()
+        npcList.Visible = not npcList.Visible
+        if npcList.Visible then refreshNPCList() end
+    end)
+
+    npcTP.Activated:Connect(function()
+        if not selected then return end
+        local r = getRoot(selected)
+        local _, _, pr = getChar()
+        if r and pr then
+            pr.CFrame = CFrame.new(r.Position + Vector3.new(0, 3, 0))
         end
     end)
 
-    -- Tabs switch
-    for i, b in ipairs(tabBtns) do
-        b.Activated:Connect(function()
-            for j, p in ipairs(pages) do p.Visible = (j == i) end
-            for j, tb2 in ipairs(tabBtns) do
-                tb2.BackgroundColor3 = (j == i) and Color3.fromRGB(63,124,235) or Color3.fromRGB(28,28,35)
-                tb2.TextColor3 = (j == i) and Color3.fromRGB(255,255,255) or Color3.fromRGB(200,200,210)
-            end
-        end)
-    end
-    tabBtns[1].BackgroundColor3 = Color3.fromRGB(63,124,235)
-    tabBtns[1].TextColor3 = Color3.fromRGB(255,255,255)
+    -- أزرار صغيرة إضافية في الأسفل (Bosses/Quests)
+    local extra = Instance.new("Frame", content)
+    extra.Size = UDim2.new(1, 0, 0, 30)
+    extra.Position = UDim2.new(0, 0, 0, 470)
+    extra.BackgroundTransparency = 1
 
-    -- Minimize
+    local evB = Instance.new("TextButton", extra)
+    evB.Size = UDim2.new(0.48, 0, 1, 0)
+    evB.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+    evB.BorderSizePixel = 0
+    evB.Font = Enum.Font.GothamSemibold
+    evB.Text = "Event Quest"
+    evB.TextColor3 = Color3.fromRGB(235, 235, 240)
+    evB.TextSize = 12
+    Instance.new("UICorner", evB).CornerRadius = UDim.new(0, 6)
+    evB.Activated:Connect(function() notify("Aimob", "Event quests: DialogueNPCs") end)
+
+    local lvB = Instance.new("TextButton", extra)
+    lvB.Size = UDim2.new(0.48, 0, 1, 0)
+    lvB.Position = UDim2.new(0.52, 0, 0, 0)
+    lvB.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+    lvB.BorderSizePixel = 0
+    lvB.Font = Enum.Font.GothamSemibold
+    lvB.Text = "Level Quest"
+    lvB.TextColor3 = Color3.fromRGB(235, 235, 240)
+    lvB.TextSize = 12
+    Instance.new("UICorner", lvB).CornerRadius = UDim.new(0, 6)
+    lvB.Activated:Connect(function() notify("Aimob", "Level quests: LowQuest / MediumQuest / StrongQuest") end)
+
+    -- تصغير
     local mn = false
-    min.Activated:Connect(function()
+    minimize.Activated:Connect(function()
         mn = not mn
-        pf.Visible = not mn; tabsBar.Visible = not mn
-        main.Size = mn and UDim2.new(0,520,0,32) or UDim2.new(0,520,0,320)
-        min.Text = mn and "+" or "—"
+        content.Visible = not mn
+        main.Size = mn and UDim2.new(0, 350, 0, 44) or UDim2.new(0, 350, 0, 490)
+        minimize.Text = mn and "+" or "—"
     end)
 
-    -- Drag
+    -- سحب
     local drag, ds, sp = false, nil, nil
-    tb.InputBegan:Connect(function(inp)
+    titleBar.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
             drag = true; ds = inp.Position; sp = main.Position
             inp.Changed:Connect(function()
@@ -562,4 +542,22 @@ task.delay(2.5, function()
             main.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
         end
     end)
-end)
+
+    -- اختصارات
+    UIS.InputBegan:Connect(function(inp, proc)
+        if proc then return end
+        if inp.KeyCode == Enum.KeyCode.K then
+            main.Visible = not main.Visible
+        elseif inp.KeyCode == Enum.KeyCode.Up then
+            S.H = math.clamp(S.H + 1, 3, 80); heightBox.Text = "Height: "..S.H
+        elseif inp.KeyCode == Enum.KeyCode.Down then
+            S.H = math.clamp(S.H - 1, 3, 80); heightBox.Text = "Height: "..S.H
+        elseif inp.KeyCode == Enum.KeyCode.PageUp then
+            S.H = math.clamp(S.H + 5, 3, 80); heightBox.Text = "Height: "..S.H
+        elseif inp.KeyCode == Enum.KeyCode.PageDown then
+            S.H = math.clamp(S.H - 5, 3, 80); heightBox.Text = "Height: "..S.H
+        end
+    end)
+end
+
+task.delay(2.5, buildGUI)
