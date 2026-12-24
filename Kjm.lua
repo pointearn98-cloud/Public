@@ -1,147 +1,266 @@
 -- ============================================================
--- Narukami RE Auto Farm - REAL PATHS VERSION
--- Based on extracted game tree
+-- Aimob - Auto Farm GUI (Narukami RE)
+-- Includes: Quest info, Bosses list, MoveSpeed, Height, Attack rate
 -- ============================================================
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
 if not player then return end
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ============================================================
--- REAL PATHS (from extraction)
+-- PATHS
 -- ============================================================
-local Events = ReplicatedStorage:WaitForChild("Events", 30)
--- The main remote is a RemoteFunction named "RemoteFunction"
-local remote = Events:WaitForChild("RemoteFunction", 30)
-local mouseRequest = Events:FindFirstChild("MouseRequest")
+local zap = ReplicatedStorage:WaitForChild("ProjectGhoulNetwork"):WaitForChild("ZAP_RELIABLE")
+local GameObjects = workspace:FindFirstChild("GameObjects")
+local NPCsFolder = GameObjects and GameObjects:FindFirstChild("NPCs")
+local aliveFolder = NPCsFolder and NPCsFolder:FindFirstChild("Alive")
+local Interactions = GameObjects and GameObjects:FindFirstChild("Interactions")
+local dialoguesFolder = Interactions and Interactions:FindFirstChild("DialogueNPCs")
+local data = player:FindFirstChild("data")
+local questData = data and data:FindFirstChild("questData")
 
--- NPCs folder: Workspace.GameObjects.NPCs.Alive
-local GameObjects = workspace:WaitForChild("GameObjects", 30)
-local NPCsFolder = GameObjects and GameObjects:WaitForChild("NPCs", 30)
-local aliveFolder = NPCsFolder and NPCsFolder:WaitForChild("Alive", 30)
+local ATTACK_BUF = buffer.fromstring("\000\006\000Attack\002\002\001\001")
+local ATTACK_TAG = "Att\208\176ck"
 
--- DialogueNPCs folder
-local Interactions = GameObjects and GameObjects:WaitForChild("Interactions", 30)
-local dialoguesFolder = Interactions and Interactions:WaitForChild("DialogueNPCs", 30)
+-- ============================================================
+-- SETTINGS
+-- ============================================================
+local Settings = {
+    Running        = true,
+    Position       = "Above",
+    Height         = 6,
+    MoveSpeed      = 60,
+    AttackInterval = 0.35,
+    MaxEngageDist  = 30,
+    CurrentTarget  = nil,
+    CurrentRoot    = nil,
+    LastAttack     = 0,
+    DriftOffset    = Vector3.zero,
+    DriftTimer     = 0,
+    FloatTime      = 0,
+}
 
--- QuestBoards
-local Navigation = GameObjects and GameObjects:WaitForChild("Navigation", 30)
-local questBoards = Navigation and Navigation:FindFirstChild("QuestBoards")
+local function notify(title, text, duration)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {Title = title, Text = text, Duration = duration or 5})
+    end)
+end
 
--- Player data
-local data = player:WaitForChild("data", 30)
-local questData = data and data:WaitForChild("questData", 30)
+-- ============================================================
+-- HELPERS (كما في السكربت السابق)
+-- ============================================================
+local function getCharacter()
+    local c = player.Character
+    if not c then return nil, nil, nil end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    local r = c:FindFirstChild("HumanoidRootPart")
+    if not h or not r or not r:IsA("BasePart") or h.Health <= 0 then return nil, nil, nil end
+    return c, h, r
+end
 
--- Determine if remote is RemoteEvent or RemoteFunction
-local remoteIsFunction = remote and remote:IsA("RemoteFunction")
+local function getModelRoot(inst)
+    if not inst or not inst:IsA("Model") then return nil end
+    local r = inst.PrimaryPart or inst:FindFirstChild("HumanoidRootPart")
+    if r and r:IsA("BasePart") then return r end
+    local t = inst:FindFirstChild("UpperTorso") or inst:FindFirstChild("Torso")
+    if t and t:IsA("BasePart") then return t end
+    return nil
+end
 
-local function fireRemote(action, payload, tag)
-    if not remote then return end
-    if remoteIsFunction then
-        -- RemoteFunction: use InvokeServer
-        pcall(function()
-            if tag then
-                remote:InvokeServer(action, payload, tag)
-            elseif payload then
-                remote:InvokeServer(action, payload)
-            else
-                remote:InvokeServer(action)
+local function isAliveNPC(inst)
+    if not inst or not inst:IsA("Model") then return false end
+    local h = inst:FindFirstChildOfClass("Humanoid")
+    if not h or h.Health <= 0 then return false end
+    return getModelRoot(inst) ~= nil
+end
+
+local function getLiveNPCs()
+    local out = {}
+    if aliveFolder then
+        for _, obj in ipairs(aliveFolder:GetChildren()) do
+            if isAliveNPC(obj) and not Players:GetPlayerFromCharacter(obj) then
+                table.insert(out, obj)
             end
-        end)
+        end
+    end
+    return out
+end
+
+local function getQuest()
+    if not questData then return nil end
+    local raw = questData.Value
+    if not raw or raw == "" or raw == "{}" then return nil end
+    local ok, res = pcall(function() return HttpService:JSONDecode(raw) end)
+    if not ok or type(res) ~= "table" or next(res) == nil then return nil end
+    return res
+end
+
+local function normalizeName(n)
+    return tostring(n or ""):lower():gsub("[^%w]", "")
+end
+
+local function findBestTarget(quest, playerRoot)
+    local npcs = getLiveNPCs()
+    if #npcs == 0 then return nil end
+    local wanted = quest and normalizeName(quest.targetNPC or quest.questName or "") or ""
+    local named = {}
+    if wanted ~= "" then
+        for _, npc in ipairs(npcs) do
+            local base = normalizeName(npc.Name):gsub("%d+$", "")
+            if base == wanted then table.insert(named, npc) end
+        end
+    end
+    local cand = (#named > 0) and named or npcs
+    local best, bestD = nil, math.huge
+    for _, npc in ipairs(cand) do
+        local r = getModelRoot(npc)
+        if r then
+            local d = (r.Position - playerRoot.Position).Magnitude
+            if d < bestD then bestD, best = d, npc end
+        end
+    end
+    return best
+end
+
+-- ============================================================
+-- ATTACK (2-arg format)
+-- ============================================================
+local function attackTarget(targetRoot, playerRoot)
+    if not targetRoot or not targetRoot.Parent then return end
+    local dist = (targetRoot.Position - playerRoot.Position).Magnitude
+    if dist > Settings.MaxEngageDist then return end
+    local now = os.clock()
+    if now - Settings.LastAttack < Settings.AttackInterval then return end
+    Settings.LastAttack = now
+    local dirVec = targetRoot.Position - playerRoot.Position
+    if dirVec.Magnitude < 0.1 then return end
+    local args = {
+        ATTACK_BUF,
+        {
+            {
+                castRay = {
+                    origin = playerRoot.CFrame,
+                    direction = vector.create(dirVec.X, dirVec.Y, dirVec.Z)
+                }
+            },
+            ATTACK_TAG
+        }
+    }
+    pcall(function() zap:FireServer(unpack(args)) end)
+end
+
+-- ============================================================
+-- MOVEMENT + FLOAT
+-- ============================================================
+RunService.RenderStepped:Connect(function(dt)
+    if not Settings.Running then return end
+    local _, humanoid, root = getCharacter()
+    if not humanoid or not root then return end
+    local targetRoot = Settings.CurrentRoot
+    if not targetRoot or not targetRoot.Parent then return end
+    Settings.FloatTime += dt
+    Settings.DriftTimer += dt
+    if Settings.DriftTimer > 3 then
+        Settings.DriftTimer = 0
+        Settings.DriftOffset = Vector3.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
+    end
+    local v = (Settings.Position == "Above") and Settings.Height or -Settings.Height
+    local bob = math.sin(Settings.FloatTime*0.7)*0.5
+    local desired = targetRoot.Position + Vector3.new(Settings.DriftOffset.X, v+bob, Settings.DriftOffset.Z)
+    local cur = root.Position
+    local diff = desired - cur
+    local dist = diff.Magnitude
+    if dist > 0.05 then
+        local step = math.min(dist, Settings.MoveSpeed * dt)
+        root.CFrame = CFrame.lookAt(cur + diff.Unit * step, targetRoot.Position)
     else
-        -- RemoteEvent: use FireServer
-        pcall(function()
-            if tag then
-                remote:FireServer(action, payload, tag)
-            elseif payload then
-                remote:FireServer(action, payload)
-            else
-                remote:FireServer(action)
-            end
-        end)
+        root.CFrame = CFrame.lookAt(desired, targetRoot.Position)
+    end
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    humanoid.AutoRotate = false
+end)
+
+local function stopFly()
+    Settings.CurrentTarget = nil
+    Settings.CurrentRoot = nil
+    local _, h, r = getCharacter()
+    if h then h.AutoRotate = true end
+    if r then
+        r.AssemblyLinearVelocity = Vector3.zero
+        r.AssemblyAngularVelocity = Vector3.zero
     end
 end
 
 -- ============================================================
--- Settings
+-- FARM LOOP
 -- ============================================================
-local Settings = {
-    Running            = false,
-    Position           = "Above",
-    Height             = 6,
-    HeightMin          = 4,
-    MaxEngageDist      = 30,
-    ForceHitFallback   = false,
-    AttackIntervalMin  = 0.28,
-    AttackIntervalMax  = 0.5,
-    SpamIntervalMin    = 0.12,
-    SpamIntervalMax    = 0.2,
-    SkillInterval      = 1.8,
-    UseSkills          = true,
-    SkillDefs = {
-        { key = "Z", what = "skill1", enabled = true,  last = 0, cd = 2.5 },
-        { key = "X", what = "skill2", enabled = true,  last = 0, cd = 3.0 },
-        { key = "C", what = "skill3", enabled = true,  last = 0, cd = 3.5 },
-        { key = "V", what = "skill4", enabled = false, last = 0, cd = 4.0 },
-    },
-    SearchInterval     = 0.12,
-    EquipInterval      = 2,
-    MarkRadius         = 300,
-    InteractRetries    = 3,
-    InteractRetryDelay = 1,
-    AutoRepeatEnabled  = false,
-    CurrentTarget      = nil,
-    CurrentRoot        = nil,
-    LastAttack         = 0,
-    LastEquip          = 0,
-    LastQuestName      = "",
-    LastQuestProgress  = -1,
-    QuestBusyUntil     = 0,
-}
-
-local isTeleporting = false
-local teleportConnection = nil
-local selectedNPC = nil
-local npcList = {}
-local npcButtons = {}
-local startTime = 0
-local runTimerConnection = nil
-
-local randomFloat = function(min, max)
-    return min + math.random() * (max - min)
-end
-
-local ATTACK_TAG = "Att\208\176ck"
+task.spawn(function()
+    while true do
+        if Settings.Running then
+            pcall(function()
+                local char, hum, root = getCharacter()
+                if not char then stopFly() return end
+                local target = Settings.CurrentTarget
+                if target then
+                    if not target.Parent or not isAliveNPC(target) then
+                        target = nil
+                        Settings.CurrentRoot = nil
+                    else
+                        Settings.CurrentRoot = getModelRoot(target)
+                    end
+                end
+                if not target then
+                    local quest = getQuest()
+                    target = findBestTarget(quest, root)
+                    if target then
+                        Settings.CurrentTarget = target
+                        Settings.CurrentRoot = getModelRoot(target)
+                    else
+                        stopFly()
+                        return
+                    end
+                end
+                local tr = Settings.CurrentRoot
+                if tr and tr.Parent and isAliveNPC(target) then
+                    attackTarget(tr, root)
+                end
+            end)
+        end
+        task.wait(0.1)
+    end
+end)
 
 -- ============================================================
--- GUI
+-- GUI: Aimob
 -- ============================================================
-local oldGui = playerGui:FindFirstChild("FarmingMenu")
-if oldGui then oldGui:Destroy() end
+local old = playerGui:FindFirstChild("Aimob")
+if old then old:Destroy() end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "FarmingMenu"
+gui.Name = "Aimob"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 350, 0, 490)
-main.Position = UDim2.new(0, 25, 0.5, -200)
+main.Size = UDim2.new(0, 320, 0, 520)
+main.Position = UDim2.new(0, 20, 0.5, -260)
 main.BackgroundColor3 = Color3.fromRGB(18, 18, 23)
 main.BorderSizePixel = 0
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(70, 70, 82); stroke.Thickness = 1; stroke.Parent = main
+stroke.Color = Color3.fromRGB(80, 80, 95); stroke.Thickness = 1; stroke.Parent = main
 
 local titleBar = Instance.new("Frame")
-titleBar.Size = UDim2.new(1, 0, 0, 44)
+titleBar.Size = UDim2.new(1, 0, 0, 36)
 titleBar.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
 titleBar.BorderSizePixel = 0
 titleBar.Parent = main
@@ -149,405 +268,304 @@ Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 10)
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
-title.Position = UDim2.new(0, 14, 0, 0)
-title.Size = UDim2.new(1, -55, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
+title.Size = UDim2.new(1, -50, 1, 0)
 title.Font = Enum.Font.GothamBold
-title.Text = "Simple Quest Farm"
+title.Text = "Aimob"
 title.TextColor3 = Color3.fromRGB(245, 245, 250)
-title.TextSize = 17
+title.TextSize = 16
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = titleBar
 
 local minimize = Instance.new("TextButton")
-minimize.Size = UDim2.new(0, 34, 0, 30)
-minimize.Position = UDim2.new(1, -40, 0, 7)
+minimize.Size = UDim2.new(0, 30, 0, 28)
+minimize.Position = UDim2.new(1, -34, 0, 4)
 minimize.BackgroundTransparency = 1
 minimize.Font = Enum.Font.GothamBold
 minimize.Text = "—"
 minimize.TextColor3 = Color3.fromRGB(230, 230, 235)
-minimize.TextSize = 20
+minimize.TextSize = 18
 minimize.Parent = titleBar
 
 local content = Instance.new("Frame")
 content.BackgroundTransparency = 1
-content.Position = UDim2.new(0, 12, 0, 52)
-content.Size = UDim2.new(1, -24, 1, -60)
+content.Position = UDim2.new(0, 10, 0, 44)
+content.Size = UDim2.new(1, -20, 1, -50)
 content.Parent = main
 
-local function makeButton(name, text, y, w)
-    local button = Instance.new("TextButton")
-    button.Name = name
-    button.Size = UDim2.new(w or 1, 0, 0, 36)
-    button.Position = UDim2.new(0, 0, 0, y)
-    button.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
-    button.BorderSizePixel = 0
-    button.AutoButtonColor = true
-    button.Font = Enum.Font.GothamSemibold
-    button.Text = text
-    button.TextColor3 = Color3.fromRGB(235, 235, 240)
-    button.TextSize = 13
-    button.Parent = content
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 7)
-    c.Parent = button
-    return button
-end
-
-local toggleButton = makeButton("Toggle", "Farming: OFF", 0)
-local autoToggleButton = makeButton("AutoRepeat", "Auto Repeat: OFF", 42)
-local aboveButton = makeButton("Above", "Position: ABOVE", 84)
-local downButton  = makeButton("Down", "Position: DOWN", 126)
-local skillsButton = makeButton("Skills", "Skills: ALL ON", 168)
-
-local skillToggleButtons = {}
-local skillTogglesFrame = Instance.new("Frame")
-skillTogglesFrame.BackgroundTransparency = 1
-skillTogglesFrame.Position = UDim2.new(0, 0, 0, 210)
-skillTogglesFrame.Size = UDim2.new(1, 0, 0, 32)
-skillTogglesFrame.Parent = content
-
-for i, sd in ipairs(Settings.SkillDefs) do
+local function makeButton(parent, text, y, h)
     local b = Instance.new("TextButton")
-    b.Name = "Skill" .. sd.key
-    b.Size = UDim2.new(0.25, -4, 1, 0)
-    b.Position = UDim2.new(0.25 * (i - 1), 4 * (i - 1), 0, 0)
-    b.BackgroundColor3 = sd.enabled and Color3.fromRGB(63, 124, 235) or Color3.fromRGB(36, 36, 44)
+    b.Size = UDim2.new(1, 0, 0, h or 30)
+    b.Position = UDim2.new(0, 0, 0, y)
+    b.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
     b.BorderSizePixel = 0
     b.Font = Enum.Font.GothamSemibold
-    b.Text = sd.key
+    b.Text = text
     b.TextColor3 = Color3.fromRGB(235, 235, 240)
-    b.TextSize = 14
-    b.Parent = skillTogglesFrame
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 7)
-    c.Parent = b
-    skillToggleButtons[i] = b
+    b.TextSize = 12
+    b.Parent = parent
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    return b
 end
 
+-- زر تبديل الهجوم
+local toggleBtn = makeButton(content, "Auto Attack: ON", 0, 30)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(35, 100, 62)
+toggleBtn.Activated:Connect(function()
+    Settings.Running = not Settings.Running
+    toggleBtn.Text = "Auto Attack: " .. (Settings.Running and "ON" or "OFF")
+    toggleBtn.BackgroundColor3 = Settings.Running and Color3.fromRGB(35, 100, 62) or Color3.fromRGB(36, 36, 44)
+    if not Settings.Running then stopFly() end
+end)
+
+-- معلومات المهمة
+local questLabel = Instance.new("TextLabel")
+questLabel.Size = UDim2.new(1, 0, 0, 44)
+questLabel.Position = UDim2.new(0, 0, 0, 36)
+questLabel.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
+questLabel.BorderSizePixel = 0
+questLabel.Font = Enum.Font.Gotham
+questLabel.TextSize = 11
+questLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+questLabel.Text = "Quest: loading..."
+questLabel.TextWrapped = true
+questLabel.Parent = content
+Instance.new("UICorner", questLabel).CornerRadius = UDim.new(0, 6)
+
+-- سرعة الحركة
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Size = UDim2.new(0, 110, 0, 26)
+speedLabel.Position = UDim2.new(0, 0, 0, 86)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Font = Enum.Font.Gotham
+speedLabel.Text = "MoveSpeed: " .. Settings.MoveSpeed
+speedLabel.TextColor3 = Color3.fromRGB(220, 220, 230)
+speedLabel.TextSize = 12
+speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+speedLabel.Parent = content
+
+local speedBox = Instance.new("TextBox")
+speedBox.Size = UDim2.new(0, 70, 0, 26)
+speedBox.Position = UDim2.new(1, -70, 0, 86)
+speedBox.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+speedBox.BorderSizePixel = 0
+speedBox.Font = Enum.Font.Gotham
+speedBox.Text = tostring(Settings.MoveSpeed)
+speedBox.TextColor3 = Color3.fromRGB(240, 240, 245)
+speedBox.TextSize = 12
+speedBox.ClearTextOnFocus = false
+speedBox.Parent = content
+Instance.new("UICorner", speedBox).CornerRadius = UDim.new(0, 6)
+speedBox.FocusLost:Connect(function()
+    local n = tonumber(speedBox.Text)
+    if n then Settings.MoveSpeed = math.clamp(n, 10, 300) end
+    speedBox.Text = tostring(Settings.MoveSpeed)
+    speedLabel.Text = "MoveSpeed: " .. Settings.MoveSpeed
+end)
+
+-- الارتفاع
+local heightLabel = Instance.new("TextLabel")
+heightLabel.Size = UDim2.new(0, 110, 0, 26)
+heightLabel.Position = UDim2.new(0, 0, 0, 118)
+heightLabel.BackgroundTransparency = 1
+heightLabel.Font = Enum.Font.Gotham
+heightLabel.Text = "Height: " .. Settings.Height
+heightLabel.TextColor3 = Color3.fromRGB(220, 220, 230)
+heightLabel.TextSize = 12
+heightLabel.TextXAlignment = Enum.TextXAlignment.Left
+heightLabel.Parent = content
+
 local heightBox = Instance.new("TextBox")
-heightBox.Size = UDim2.new(1, 0, 0, 32)
-heightBox.Position = UDim2.new(0, 0, 0, 252)
-heightBox.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+heightBox.Size = UDim2.new(0, 70, 0, 26)
+heightBox.Position = UDim2.new(1, -70, 0, 118)
+heightBox.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
 heightBox.BorderSizePixel = 0
-heightBox.ClearTextOnFocus = false
 heightBox.Font = Enum.Font.Gotham
-heightBox.TextSize = 13
+heightBox.Text = tostring(Settings.Height)
 heightBox.TextColor3 = Color3.fromRGB(240, 240, 245)
-heightBox.Text = "Height: " .. tostring(Settings.Height)
+heightBox.TextSize = 12
+heightBox.ClearTextOnFocus = false
 heightBox.Parent = content
-Instance.new("UICorner", heightBox).CornerRadius = UDim.new(0, 7)
+Instance.new("UICorner", heightBox).CornerRadius = UDim.new(0, 6)
+heightBox.FocusLost:Connect(function()
+    local n = tonumber(heightBox.Text)
+    if n then Settings.Height = math.clamp(n, 3, 50) end
+    heightBox.Text = tostring(Settings.Height)
+    heightLabel.Text = "Height: " .. Settings.Height
+end)
 
-local timerLabel = Instance.new("TextLabel")
-timerLabel.Size = UDim2.new(1, 0, 0, 24)
-timerLabel.Position = UDim2.new(0, 0, 0, 294)
-timerLabel.BackgroundTransparency = 1
-timerLabel.Font = Enum.Font.Gotham
-timerLabel.TextSize = 14
-timerLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
-timerLabel.TextXAlignment = Enum.TextXAlignment.Center
-timerLabel.TextYAlignment = Enum.TextYAlignment.Center
-timerLabel.Text = "Time: 00:00:00"
-timerLabel.Parent = content
+-- أزرار فوق/تحت
+local aboveBtn = makeButton(content, "Above", 150, 26)
+aboveBtn.Size = UDim2.new(0.48, 0, 0, 26)
+aboveBtn.Activated:Connect(function()
+    Settings.Position = "Above"
+    aboveBtn.BackgroundColor3 = Color3.fromRGB(63, 124, 235)
+    downBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+end)
 
-local npcDropdownBtn = Instance.new("TextButton")
-npcDropdownBtn.Size = UDim2.new(0.7, 0, 0, 32)
-npcDropdownBtn.Position = UDim2.new(0, 0, 0, 328)
-npcDropdownBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-npcDropdownBtn.BorderSizePixel = 0
-npcDropdownBtn.Font = Enum.Font.GothamSemibold
-npcDropdownBtn.Text = "Select NPC"
-npcDropdownBtn.TextColor3 = Color3.fromRGB(235, 235, 240)
-npcDropdownBtn.TextSize = 13
-npcDropdownBtn.Parent = content
-Instance.new("UICorner", npcDropdownBtn).CornerRadius = UDim.new(0, 7)
+local downBtn = makeButton(content, "Down", 150, 26)
+downBtn.Size = UDim2.new(0.48, 0, 0, 26)
+downBtn.Position = UDim2.new(0.52, 0, 0, 150)
+downBtn.Activated:Connect(function()
+    Settings.Position = "Down"
+    downBtn.BackgroundColor3 = Color3.fromRGB(63, 124, 235)
+    aboveBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+end)
 
-local npcTeleportBtn = Instance.new("TextButton")
-npcTeleportBtn.Size = UDim2.new(0.28, 0, 0, 32)
-npcTeleportBtn.Position = UDim2.new(0.72, 0, 0, 328)
-npcTeleportBtn.BackgroundColor3 = Color3.fromRGB(0, 160, 80)
-npcTeleportBtn.BorderSizePixel = 0
-npcTeleportBtn.Font = Enum.Font.GothamSemibold
-npcTeleportBtn.Text = "TP to NPC"
-npcTeleportBtn.TextColor3 = Color3.fromRGB(235, 235, 240)
-npcTeleportBtn.TextSize = 13
-npcTeleportBtn.Parent = content
-Instance.new("UICorner", npcTeleportBtn).CornerRadius = UDim.new(0, 7)
+-- معدل الهجوم
+local rateLabel = Instance.new("TextLabel")
+rateLabel.Size = UDim2.new(0, 130, 0, 26)
+rateLabel.Position = UDim2.new(0, 0, 0, 184)
+rateLabel.BackgroundTransparency = 1
+rateLabel.Font = Enum.Font.Gotham
+rateLabel.Text = "AttackInterval: " .. Settings.AttackInterval
+rateLabel.TextColor3 = Color3.fromRGB(220, 220, 230)
+rateLabel.TextSize = 12
+rateLabel.TextXAlignment = Enum.TextXAlignment.Left
+rateLabel.Parent = content
 
-local npcListFrame = Instance.new("ScrollingFrame")
-npcListFrame.Size = UDim2.new(1, 0, 0, 100)
-npcListFrame.Position = UDim2.new(0, 0, 0, 366)
-npcListFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-npcListFrame.BorderSizePixel = 0
-npcListFrame.ScrollBarThickness = 4
-npcListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-npcListFrame.Visible = false
-npcListFrame.Parent = content
-Instance.new("UICorner", npcListFrame).CornerRadius = UDim.new(0, 7)
+local rateBox = Instance.new("TextBox")
+rateBox.Size = UDim2.new(0, 70, 0, 26)
+rateBox.Position = UDim2.new(1, -70, 0, 184)
+rateBox.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+rateBox.BorderSizePixel = 0
+rateBox.Font = Enum.Font.Gotham
+rateBox.Text = tostring(Settings.AttackInterval)
+rateBox.TextColor3 = Color3.fromRGB(240, 240, 245)
+rateBox.TextSize = 12
+rateBox.ClearTextOnFocus = false
+rateBox.Parent = content
+Instance.new("UICorner", rateBox).CornerRadius = UDim.new(0, 6)
+rateBox.FocusLost:Connect(function()
+    local n = tonumber(rateBox.Text)
+    if n then Settings.AttackInterval = math.clamp(n, 0.1, 2) end
+    rateBox.Text = tostring(Settings.AttackInterval)
+    rateLabel.Text = "AttackInterval: " .. Settings.AttackInterval
+end)
 
+-- قائمة البوسات
+local bossLabel = Instance.new("TextLabel")
+bossLabel.Size = UDim2.new(1, 0, 0, 22)
+bossLabel.Position = UDim2.new(0, 0, 0, 216)
+bossLabel.BackgroundTransparency = 1
+bossLabel.Font = Enum.Font.GothamBold
+bossLabel.Text = "Bosses / NPCs"
+bossLabel.TextColor3 = Color3.fromRGB(240, 240, 245)
+bossLabel.TextSize = 13
+bossLabel.TextXAlignment = Enum.TextXAlignment.Left
+bossLabel.Parent = content
+
+local bossList = Instance.new("ScrollingFrame")
+bossList.Size = UDim2.new(1, 0, 0, 200)
+bossList.Position = UDim2.new(0, 0, 0, 242)
+bossList.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
+bossList.BorderSizePixel = 0
+bossList.ScrollBarThickness = 4
+bossList.CanvasSize = UDim2.new(0, 0, 0, 0)
+bossList.Parent = content
+Instance.new("UICorner", bossList).CornerRadius = UDim.new(0, 6)
 local listLayout = Instance.new("UIListLayout")
 listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 listLayout.Padding = UDim.new(0, 2)
-listLayout.Parent = npcListFrame
+listLayout.Parent = bossList
 
--- ============================================================
--- NPC list (uses real aliveFolder)
--- ============================================================
-local function refreshNPCList()
-    for _, btn in ipairs(npcButtons) do btn:Destroy() end
-    npcButtons = {}
-    npcList = {}
-
-    local scanRoot = aliveFolder or workspace
-    for _, obj in ipairs(scanRoot:GetChildren()) do
-        if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") then
-            local hum = obj:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 and not Players:GetPlayerFromCharacter(obj) then
-                table.insert(npcList, obj)
-            end
+local bossButtons = {}
+local function refreshBosses()
+    for _, b in ipairs(bossButtons) do b:Destroy() end
+    bossButtons = {}
+    local source = {}
+    if dialoguesFolder then
+        for _, n in ipairs(dialoguesFolder:GetChildren()) do
+            if n:IsA("Model") then table.insert(source, n) end
         end
     end
-
-    npcListFrame.CanvasSize = UDim2.new(0, 0, 0, #npcList * 34)
-
-    for i, npc in ipairs(npcList) do
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, -10, 0, 30)
-        btn.Position = UDim2.new(0, 5, 0, 0)
-        btn.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
-        btn.BorderSizePixel = 0
-        btn.Font = Enum.Font.Gotham
-        btn.Text = npc.Name
-        btn.TextColor3 = Color3.fromRGB(240, 240, 245)
-        btn.TextSize = 13
-        btn.Parent = npcListFrame
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
-
-        btn.MouseButton1Click:Connect(function()
-            selectedNPC = npc
-            npcDropdownBtn.Text = npc.Name
-            npcListFrame.Visible = false
-        end)
-
-        table.insert(npcButtons, btn)
+    for _, n in ipairs(getLiveNPCs()) do
+        local hum = n:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then table.insert(source, n) end
     end
+    local seen = {}
+    local count = 0
+    for _, n in ipairs(source) do
+        if not seen[n.Name] then
+            seen[n.Name] = true
+            count += 1
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1, -8, 0, 26)
+            btn.Position = UDim2.new(0, 4, 0, 0)
+            btn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+            btn.BorderSizePixel = 0
+            btn.Font = Enum.Font.Gotham
+            btn.Text = n.Name
+            btn.TextColor3 = Color3.fromRGB(235, 235, 240)
+            btn.TextSize = 11
+            btn.Parent = bossList
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+            btn.Activated:Connect(function()
+                Settings.CurrentTarget = n
+                Settings.CurrentRoot = getModelRoot(n)
+                notify("Aimob", "Target set: " .. n.Name, 3)
+            end)
+            table.insert(bossButtons, btn)
+        end
+    end
+    bossList.CanvasSize = UDim2.new(0, 0, 0, count * 28)
 end
-
-npcDropdownBtn.MouseButton1Click:Connect(function()
-    npcListFrame.Visible = not npcListFrame.Visible
-    if npcListFrame.Visible then refreshNPCList() end
+refreshBosses()
+task.spawn(function()
+    while gui.Parent do
+        task.wait(2)
+        pcall(refreshBosses)
+    end
 end)
 
--- ============================================================
--- smoothTeleport
--- ============================================================
-local function smoothTeleport(targetPos, duration)
-    if isTeleporting then return false end
-    local character = player.Character
-    if not character then return false end
-    local root = character:FindFirstChild("HumanoidRootPart")
-    if not root then return false end
-
-    if teleportConnection then teleportConnection:Disconnect() end
-
-    isTeleporting = true
-    local startPos = root.Position
-    local startTime = tick()
-
-    teleportConnection = RunService.RenderStepped:Connect(function(dt)
-        local elapsed = tick() - startTime
-        local alpha = math.min(elapsed / duration, 1)
-        local eased = 1 - (1 - alpha) ^ 2
-        local newPos = startPos + (targetPos - startPos) * eased
-
-        local char = player.Character
-        local rt = char and char:FindFirstChild("HumanoidRootPart")
-        if rt then
-            rt.CFrame = CFrame.new(newPos)
-            rt.AssemblyLinearVelocity = Vector3.zero
-            rt.AssemblyAngularVelocity = Vector3.zero
-        end
-
-        if alpha >= 1 then
-            local rt2 = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if rt2 then
-                rt2.CFrame = CFrame.new(targetPos)
-                rt2.AssemblyLinearVelocity = Vector3.zero
-                rt2.AssemblyAngularVelocity = Vector3.zero
+-- تحديث معلومات المهمة
+task.spawn(function()
+    while gui.Parent do
+        task.wait(1)
+        pcall(function()
+            local q = getQuest()
+            if q and q.questName then
+                local prog = tonumber(q.progress) or 0
+                local maxp = tonumber(q.maxProgress) or 0
+                questLabel.Text = "Quest: " .. tostring(q.questName) .. "\nProgress: " .. prog .. "/" .. maxp .. " | Target: " .. tostring(q.targetNPC or "?")
+            else
+                questLabel.Text = "Quest: none (accept a quest)"
             end
-            if teleportConnection then
-                teleportConnection:Disconnect()
-                teleportConnection = nil
-            end
-            isTeleporting = false
+        end)
+    end
+end)
+
+-- تصغير الواجهة
+local minimized = false
+minimize.Activated:Connect(function()
+    minimized = not minimized
+    content.Visible = not minimized
+    main.Size = minimized and UDim2.new(0, 320, 0, 36) or UDim2.new(0, 320, 0, 520)
+    minimize.Text = minimized and "+" or "—"
+end)
+
+-- سحب الواجهة
+do
+    local dragging, dragStart, startPos = false, nil, nil
+    titleBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = main.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
         end
     end)
-    return true
-end
-
--- ============================================================
--- Helpers
--- ============================================================
-local function getCharacter()
-    local character = player.Character
-    if not character then return nil, nil, nil end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    local root = character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or not root or not root:IsA("BasePart") or humanoid.Health <= 0 then
-        return nil, nil, nil
-    end
-    return character, humanoid, root
-end
-
-local function getModelRoot(instance)
-    if not instance or not instance:IsA("Model") then return nil end
-    local root = instance.PrimaryPart or instance:FindFirstChild("HumanoidRootPart")
-    if root and root:IsA("BasePart") then return root end
-    local torso = instance:FindFirstChild("UpperTorso") or instance:FindFirstChild("Torso")
-    if torso and torso:IsA("BasePart") then return torso end
-    return nil
-end
-
-local function getQuest()
-    if not questData then return nil end
-    local raw = questData.Value
-    if not raw or raw == "" or raw == "{}" then return nil end
-    local ok, result = pcall(HttpService.JSONDecode, HttpService, raw)
-    if not ok or type(result) ~= "table" then return nil end
-    if next(result) == nil then return nil end
-    return result
-end
-
-local function getQuestProgress(quest)
-    if not quest then return 0, 0 end
-    return tonumber(quest.progress) or 0, tonumber(quest.maxProgress) or 0
-end
-
-local function buildCastRay(targetRoot, playerRoot)
-    local cam = workspace.CurrentCamera
-    local eyePos = cam and cam.CFrame.Position or playerRoot.Position
-    local aimPos = targetRoot.Position + Vector3.new(
-        randomFloat(-0.4, 0.4), randomFloat(-0.2, 0.6), randomFloat(-0.4, 0.4))
-    local dir = (aimPos - eyePos).Unit
-    if dir.Magnitude ~= dir.Magnitude then dir = Vector3.new(0, 0, -1) end
-    local origin = playerRoot.CFrame + Vector3.new(randomFloat(-0.05, 0.05), 0, randomFloat(-0.05, 0.05))
-    return {
-        origin = origin,
-        direction = dir,
-        raw = CFrame.lookAt(origin.Position, origin.Position + dir * 50),
-    }
-end
-
-local function hasWeapon(character)
-    for _, child in ipairs(character:GetChildren()) do
-        if child:IsA("Tool") or child.Name == "Weapon" then return true end
-    end
-    return false
-end
-
-local function equipWeapon(character)
-    if hasWeapon(character) then return true end
-    if os.clock() - Settings.LastEquip >= Settings.EquipInterval then
-        Settings.LastEquip = os.clock()
-        fireRemote("RequestEquip")
-    end
-    return false
-end
-
-local function fireM1(castRay)
-    fireRemote("Attack", { castRay = castRay }, ATTACK_TAG)
-end
-
-local function fireSkill(skillName, castRay)
-    fireRemote("Attack", { isSkill = true, what = skillName, castRay = castRay })
-end
-
--- ============================================================
--- mouseRequest hook
--- ============================================================
-if mouseRequest and mouseRequest:IsA("RemoteFunction") then
-    local mouse = player:GetMouse()
-    mouseRequest.OnClientInvoke = function()
-        local _, _, root = getCharacter()
-        if not root then return nil end
-        local tr = getModelRoot(Settings.CurrentTarget)
-
-        if Settings.Running and tr and tr.Parent then
-            local cam = workspace.CurrentCamera
-            local eyePos = cam and cam.CFrame.Position or root.Position
-            local dir = (tr.Position - eyePos).Unit
-            if dir.Magnitude ~= dir.Magnitude then dir = Vector3.new(0, 0, -1) end
-            return {
-                origin = root.CFrame,
-                direction = dir,
-                raw = CFrame.lookAt(root.Position, tr.Position),
-            }
+    UserInputService.InputChanged:Connect(function(input)
+        if not dragging then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if dragStart and startPos then
+            local delta = input.Position - dragStart
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
-
-        return {
-            origin = root.CFrame,
-            direction = mouse.UnitRay.Direction,
-            raw = mouse.Hit,
-        }
-    end
+    end)
 end
 
--- ============================================================
--- attackTarget
--- ============================================================
-local function attackTarget(targetRoot, character, playerRoot)
-    if not targetRoot or not targetRoot.Parent then return end
-
-    local dist = (targetRoot.Position - playerRoot.Position).Magnitude
-    if dist > Settings.MaxEngageDist then return end
-
-    local now = os.clock()
-    local castRay = buildCastRay(targetRoot, playerRoot)
-
-    if Settings.UseSkills then
-        for _, sd in ipairs(Settings.SkillDefs) do
-            if sd.enabled and now - sd.last >= sd.cd then
-                sd.last = now + randomFloat(0.1, 0.4)
-                Settings.LastAttack = now + 0.35
-                pcall(function() fireSkill(sd.what, castRay) end)
-                return
-            end
-        end
-    end
-
-    local anySkillPending = false
-    if Settings.UseSkills then
-        for _, sd in ipairs(Settings.SkillDefs) do
-            if sd.enabled and now - sd.last >= sd.cd then
-                anySkillPending = true
-            end
-        end
-    end
-
-    local minInt, maxInt = Settings.AttackIntervalMin, Settings.AttackIntervalMax
-    if Settings.UseSkills and not anySkillPending then
-        minInt, maxInt = Settings.SpamIntervalMin, Settings.SpamIntervalMax
-    end
-    if now - Settings.LastAttack < randomFloat(minInt, maxInt) then
-        return
-    end
-    Settings.LastAttack = now
-    pcall(function() fireM1(castRay) end)
-end
-
--- ============================================================
--- HitboxDetection handler
--- ============================================================
-if remote then
-    local function onRemoteEvent(action, payload)
-        if action ~= "HitboxDetection" or not Settings.Running or not Settings.ForceHitFallback then
-            return
-        end
-        local desc = payload and payload._desc
-        if not (desc and desc.GUID and desc.passed) then return end
-
-        local _, _, root = getCharacter()
-        local target = Settings.CurrentTarget
-        local tr = getModelRoot(target)
-        if not (root and tr) or not isAliveNPC(target) then return end
-
-        loca
+-- إشعار عند البدء
+notify("Aimob", "GUI loaded. Auto Attack is ON", 5)
