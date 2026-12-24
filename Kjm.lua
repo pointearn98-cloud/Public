@@ -1,5 +1,5 @@
 -- ============================================================
--- Aimob | Version: 6.4 (Final)
+-- Aimob | Version: 7.0 (Final Complete)
 -- 6.0 + Ground Mode + Auto Repeat Quest + Christmas Collector
 -- ============================================================
 local Players = game:GetService("Players")
@@ -332,7 +332,7 @@ local function moveToTarget(targetPos, callback)
     end
 end
 
--- Auto Repeat Quest Loop
+-- Auto Repeat Quest Loop (في المستوى الرئيسي)
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -346,7 +346,7 @@ task.spawn(function()
     end
 end)
 
--- Christmas Gift Collector
+-- Christmas Collector (في المستوى الرئيسي)
 local function findChristmasGifts()
     local gifts = {}
     local map = workspace:FindFirstChild("Map")
@@ -459,7 +459,7 @@ task.delay(2.3, function()
     local title = Instance.new("TextLabel", top)
     title.BackgroundTransparency = 1; title.Position = UDim2.new(0, 10, 0, 0)
     title.Size = UDim2.new(1, -60, 1, 0); title.Font = Enum.Font.GothamBold
-    title.Text = "Aimob | Version: 6.4"; title.TextColor3 = Color3.fromRGB(220,60,60)
+    title.Text = "Aimob | Version: 7.0"; title.TextColor3 = Color3.fromRGB(220,60,60)
     title.TextSize = 12; title.TextXAlignment = Enum.TextXAlignment.Left
 
     local minBtn = Instance.new("TextButton", top)
@@ -971,5 +971,5 @@ task.delay(2.3, function()
         end
     end)
 
-    notify("Aimob", "Version 6.4 loaded. Everything OFF by default.", 5)
+    notify("Aimob", "Version 7.0 loaded. Everything OFF by default.", 5)
 end)
