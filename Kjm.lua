@@ -1,6 +1,5 @@
 -- ============================================================
--- Aimob | Version: 8.0 (Final Merged - SpeedHubX Style)
--- Everything OFF by default. All features merged.
+-- Aimob | Version: 8.1 (Part 1: Logic)
 -- ============================================================
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -14,46 +13,7 @@ local player = Players.LocalPlayer
 if not player then return end
 local pg = player:WaitForChild("PlayerGui")
 
--- ============================================================
--- LOADING SCREEN
--- ============================================================
-local function createLoading()
-    local old = pg:FindFirstChild("AimobLoading")
-    if old then old:Destroy() end
-    local gui = Instance.new("ScreenGui", pg)
-    gui.Name = "AimobLoading"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 1000
-    local bg = Instance.new("Frame", gui)
-    bg.Size = UDim2.new(1,0,1,0); bg.BackgroundColor3 = Color3.fromRGB(10,10,12); bg.BorderSizePixel = 0
-    local c = Instance.new("Frame", bg)
-    c.Size = UDim2.new(0,280,0,100); c.Position = UDim2.new(0.5,-140,0.5,-50)
-    c.BackgroundColor3 = Color3.fromRGB(18,18,22); c.BorderSizePixel = 0
-    Instance.new("UICorner", c).CornerRadius = UDim.new(0,8)
-    local t = Instance.new("TextLabel", c)
-    t.Size = UDim2.new(1,0,0,30); t.Position = UDim2.new(0,0,0,12)
-    t.BackgroundTransparency = 1; t.Font = Enum.Font.GothamBold
-    t.Text = "Aimob"; t.TextColor3 = Color3.fromRGB(240,240,245); t.TextSize = 20
-    local st = Instance.new("TextLabel", c)
-    st.Size = UDim2.new(1,0,0,20); st.Position = UDim2.new(0,0,0,42)
-    st.BackgroundTransparency = 1; st.Font = Enum.Font.Gotham
-    st.Text = "Loading..."; st.TextColor3 = Color3.fromRGB(160,160,170); st.TextSize = 12
-    local bb = Instance.new("Frame", c)
-    bb.Size = UDim2.new(1,-40,0,6); bb.Position = UDim2.new(0,20,0,74)
-    bb.BackgroundColor3 = Color3.fromRGB(35,35,42); bb.BorderSizePixel = 0
-    Instance.new("UICorner", bb).CornerRadius = UDim.new(0,3)
-    local b = Instance.new("Frame", bb)
-    b.Size = UDim2.new(0,0,1,0); b.BackgroundColor3 = Color3.fromRGB(220,50,50); b.BorderSizePixel = 0
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0,3)
-    TS:Create(b, TweenInfo.new(2.0), {Size = UDim2.new(1,0,1,0)}):Play()
-    task.delay(2.2, function()
-        TS:Create(bg, TweenInfo.new(0.3), {BackgroundTransparency = 1}):Play()
-        task.wait(0.3); gui:Destroy()
-    end)
-end
-createLoading()
-
--- ============================================================
--- PATHS
--- ============================================================
+-- Paths
 local zap = RS:WaitForChild("ProjectGhoulNetwork"):WaitForChild("ZAP_RELIABLE")
 local GO = workspace:FindFirstChild("GameObjects")
 local alive = GO and GO:FindFirstChild("NPCs") and GO.NPCs:FindFirstChild("Alive")
@@ -66,30 +26,15 @@ local M1_BUF    = buffer.fromstring("\000\006\000Attack\002\002\001\001")
 local SKILL_BUF = buffer.fromstring("\000\006\000Attack\001\001\001")
 local ATTACK_TAG = "Att\208\176ck"
 
--- ============================================================
--- SETTINGS
--- ============================================================
 local S = {
-    Run = false,
-    Dir = "Above",
-    GroundMode = false,
-    H = 6,
-    Spd = 60,
-    AttackInt = 0.35,
-    SkillInt = 1.5,
-    MaxD = 30,
-    Cur = nil, CurR = nil,
-    LastAttack = 0, LastSkill = 0,
-    SkillIdx = 1,
+    Run = false, Dir = "Above", GroundMode = false, H = 6, Spd = 60,
+    AttackInt = 0.35, SkillInt = 1.5, MaxD = 30,
+    Cur = nil, CurR = nil, LastAttack = 0, LastSkill = 0, SkillIdx = 1,
     Drift = Vector3.zero, DT = 0, FT = 0,
     SkillOn = {Z=false, X=false, C=false, V=false},
-    Moving = false,
-    MoveSpeed = 30,
-    SelectedBosses = {},
-    FarmRunning = false,
-    AutoRepeatQuest = false,
-    ChristmasCollect = false,
-    CollectRunning = false,
+    Moving = false, MoveSpeed = 30,
+    SelectedBosses = {}, FarmRunning = false,
+    AutoRepeatQuest = false, ChristmasCollect = false, CollectRunning = false,
 }
 
 local function notify(t, txt)
@@ -228,10 +173,7 @@ RunService.RenderStepped:Connect(function(dt)
     local _, hum, root = getChar()
     if not hum or not root or not S.CurR or not S.CurR.Parent then return end
     S.FT += dt; S.DT += dt
-    if S.DT > 3 then
-        S.DT = 0
-        S.Drift = Vector3.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
-    end
+    if S.DT > 3 then S.DT = 0; S.Drift = Vector3.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6) end
     local desired = getOffsetPos(S.CurR.Position, root.Position)
     local cur = root.Position
     local diff = desired - cur; local d = diff.Magnitude
@@ -299,12 +241,10 @@ local function moveToTarget(targetPos, callback)
     S.Moving = true
     hum.AutoRotate = false
     setNoclip(true)
-
     local function finish()
         setNoclip(false); hum.AutoRotate = true; S.Moving = false
         if callback then callback() end
     end
-
     if S.GroundMode then
         local groundTarget = Vector3.new(targetPos.X, root.Position.Y, targetPos.Z)
         local startPos = root.Position
@@ -449,9 +389,10 @@ local function getDungeons()
     end
     return t
 end
-
--- GUI
-task.delay(2.3, function()
+-- ============================================================
+-- Aimob | Version: 8.1 (Part 2: GUI)
+-- ============================================================
+task.delay(0.1, function()
     local old = pg:FindFirstChild("Aimob")
     if old then old:Destroy() end
 
@@ -475,7 +416,7 @@ task.delay(2.3, function()
     local title = Instance.new("TextLabel", top)
     title.BackgroundTransparency = 1; title.Position = UDim2.new(0, 10, 0, 0)
     title.Size = UDim2.new(1, -60, 1, 0); title.Font = Enum.Font.GothamBold
-    title.Text = "Aimob | Version: 8.0"; title.TextColor3 = Color3.fromRGB(220,60,60)
+    title.Text = "Aimob | Version: 8.1"; title.TextColor3 = Color3.fromRGB(220,60,60)
     title.TextSize = 12; title.TextXAlignment = Enum.TextXAlignment.Left
 
     local minBtn = Instance.new("TextButton", top)
@@ -668,15 +609,9 @@ task.delay(2.3, function()
 
     local pBoss = pages[3]
     makeBtn(pBoss, "Farm Selected Bosses", 0.02, 4, 0.48, 28, function()
-        if S.FarmRunning then
-            S.FarmRunning = false
-            notify("Bosses", "Stopped")
-            return
-        end
+        if S.FarmRunning then S.FarmRunning = false; notify("Bosses", "Stopped"); return end
         local selected = {}
-        for name, on in pairs(S.SelectedBosses) do
-            if on then table.insert(selected, name) end
-        end
+        for name, on in pairs(S.SelectedBosses) do if on then table.insert(selected, name) end end
         if #selected == 0 then notify("Bosses", "Select a boss first") return end
         S.FarmRunning = true
         task.spawn(function()
@@ -993,5 +928,5 @@ task.delay(2.3, function()
         end
     end)
 
-    notify("Aimob", "Version 8.0 loaded. Everything OFF by default.", 5)
+    notify("Aimob", "Version 8.1 loaded. Everything OFF by default.", 5)
 end)
