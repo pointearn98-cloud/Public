@@ -1,6 +1,6 @@
 -- ============================================================
--- Aimob | Version: 7.0 (Final Complete)
--- 6.0 + Ground Mode + Auto Repeat Quest + Christmas Collector
+-- Aimob | Version: 7.0 (Final)
+-- 6.0 + Auto Repeat Quest + Christmas Collector + Ground Mode
 -- ============================================================
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -60,6 +60,7 @@ local qd = data and data:FindFirstChild("questData")
 
 local M1_BUF    = buffer.fromstring("\000\006\000Attack\002\002\001\001")
 local SKILL_BUF = buffer.fromstring("\000\006\000Attack\001\001\001")
+local REPEAT_BUF = buffer.fromstring("\000\017\000RepeatQuestChoice\001\001\001")
 local ATTACK_TAG = "Att\208\176ck"
 
 -- SETTINGS
@@ -332,21 +333,23 @@ local function moveToTarget(targetPos, callback)
     end
 end
 
--- Auto Repeat Quest Loop (في المستوى الرئيسي)
+-- Auto Repeat Quest (باستخدام RepeatQuestChoice عبر ZAP_RELIABLE)
 task.spawn(function()
     while true do
         task.wait(0.5)
         if S.AutoRepeatQuest then
             pcall(function()
-                local hud = pg:FindFirstChild("HUD")
+                local hud = pg:FindFirstChild("NewHUD")
                 local rq = hud and hud:FindFirstChild("RepeatQuest")
-                if rq and rq.Visible and rq:FindFirstChild("repeat") then rq.repeat:Activate() end
+                if rq and rq.Visible then
+                    zap:FireServer(REPEAT_BUF, { "repeat" })
+                end
             end)
         end
     end
 end)
 
--- Christmas Collector (في المستوى الرئيسي)
+-- Christmas Collector
 local function findChristmasGifts()
     local gifts = {}
     local map = workspace:FindFirstChild("Map")
