@@ -1,7 +1,6 @@
 -- ============================================================
--- Aimob | Version: 6.1 (Final Merged - SpeedHubX Style)
+-- Aimob | Version: 6.4 (Final)
 -- 6.0 + Ground Mode + Auto Repeat Quest + Christmas Collector
--- Everything OFF by default.
 -- ============================================================
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -15,9 +14,7 @@ local player = Players.LocalPlayer
 if not player then return end
 local pg = player:WaitForChild("PlayerGui")
 
--- ============================================================
 -- LOADING
--- ============================================================
 local function createLoading()
     local old = pg:FindFirstChild("AimobLoading")
     if old then old:Destroy() end
@@ -52,9 +49,7 @@ local function createLoading()
 end
 createLoading()
 
--- ============================================================
 -- PATHS
--- ============================================================
 local zap = RS:WaitForChild("ProjectGhoulNetwork"):WaitForChild("ZAP_RELIABLE")
 local GO = workspace:FindFirstChild("GameObjects")
 local alive = GO and GO:FindFirstChild("NPCs") and GO.NPCs:FindFirstChild("Alive")
@@ -67,9 +62,7 @@ local M1_BUF    = buffer.fromstring("\000\006\000Attack\002\002\001\001")
 local SKILL_BUF = buffer.fromstring("\000\006\000Attack\001\001\001")
 local ATTACK_TAG = "Att\208\176ck"
 
--- ============================================================
 -- SETTINGS
--- ============================================================
 local S = {
     Run = false,
     Dir = "Above",
@@ -264,19 +257,6 @@ task.spawn(function()
     end
 end)
 
-task.spawn(function()
-    while true do
-        task.wait(0.5)
-        if S.AutoRepeatQuest then
-            pcall(function()
-                local hud = pg:FindFirstChild("HUD")
-                local rq = hud and hud:FindFirstChild("RepeatQuest")
-                if rq and rq.Visible and rq:FindFirstChild("repeat") then rq.repeat:Activate() end
-            end)
-        end
-    end
-end)
-
 local function setNoclip(state)
     local c = player.Character
     if not c then return end
@@ -352,6 +332,21 @@ local function moveToTarget(targetPos, callback)
     end
 end
 
+-- Auto Repeat Quest Loop
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if S.AutoRepeatQuest then
+            pcall(function()
+                local hud = pg:FindFirstChild("HUD")
+                local rq = hud and hud:FindFirstChild("RepeatQuest")
+                if rq and rq.Visible and rq:FindFirstChild("repeat") then rq.repeat:Activate() end
+            end)
+        end
+    end
+end)
+
+-- Christmas Gift Collector
 local function findChristmasGifts()
     local gifts = {}
     local map = workspace:FindFirstChild("Map")
@@ -440,13 +435,10 @@ local function getDungeons()
     return t
 end
 
--- ============================================================
 -- GUI
--- ============================================================
 task.delay(2.3, function()
     local old = pg:FindFirstChild("Aimob")
     if old then old:Destroy() end
-
     local gui = Instance.new("ScreenGui", pg)
     gui.Name = "Aimob"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 999
 
@@ -467,7 +459,7 @@ task.delay(2.3, function()
     local title = Instance.new("TextLabel", top)
     title.BackgroundTransparency = 1; title.Position = UDim2.new(0, 10, 0, 0)
     title.Size = UDim2.new(1, -60, 1, 0); title.Font = Enum.Font.GothamBold
-    title.Text = "Aimob | Version: 6.1"; title.TextColor3 = Color3.fromRGB(220,60,60)
+    title.Text = "Aimob | Version: 6.4"; title.TextColor3 = Color3.fromRGB(220,60,60)
     title.TextSize = 12; title.TextXAlignment = Enum.TextXAlignment.Left
 
     local minBtn = Instance.new("TextButton", top)
@@ -594,11 +586,11 @@ task.delay(2.3, function()
 
     local pHome = pages[1]
     local homeLbl = Instance.new("TextLabel", pHome)
-    homeLbl.Size = UDim2.new(1,-8,0,130); homeLbl.Position = UDim2.new(0,4,0,4)
+    homeLbl.Size = UDim2.new(1,-8,0,110); homeLbl.Position = UDim2.new(0,4,0,4)
     homeLbl.BackgroundColor3 = Color3.fromRGB(26,26,32); homeLbl.BorderSizePixel = 0
     homeLbl.Font = Enum.Font.Gotham; homeLbl.TextColor3 = Color3.fromRGB(200,200,210)
     homeLbl.TextSize = 12; homeLbl.TextWrapped = true
-    homeLbl.Text = "Welcome to Aimob\nEverything is OFF by default.\n- Farming: Auto Attack, Direction, Ground Mode, Skills\n- Bosses: Multi-Select + Farm Selected\n- Quest: Auto Repeat Quest toggle\n- Event: Christmas Gift Collector toggle"
+    homeLbl.Text = "Welcome to Aimob\nEverything is OFF by default.\nEnable Auto Attack from Farming.\nSkills have priority over M1.\nBosses: Multi-Select + Farm Selected.\nEvent: Christmas Collector.\nQuest: Auto Repeat."
     Instance.new("UICorner", homeLbl).CornerRadius = UDim.new(0,4)
 
     local pFarm = pages[2]
@@ -979,5 +971,5 @@ task.delay(2.3, function()
         end
     end)
 
-    notify("Aimob", "Version 6.1 loaded. Everything OFF by default.", 5)
+    notify("Aimob", "Version 6.4 loaded. Everything OFF by default.", 5)
 end)
